@@ -426,7 +426,7 @@ HTTPS is required except localhost HTTP; the default request deadline is 5 secon
 (configurable 1–300000 ms via the library). It bounds the encoded header to 64 KiB
 and alternatives to 100, cancels the unused body, and reports fixed codes without
 remote content or URLs. Keep target URLs free of secrets and use this as an
-operator tool, not a public arbitrary-URL endpoint. The CLI currently inspects GET offers;
+operator tool, not a public arbitrary-URL endpoint. The CLI defaults to GET and supports explicit POST;
 no payment, upstream delivery or on-chain settlement is tested.
 
 Library callers can pass an `AbortSignal` to cancel a challenge check. An already
@@ -548,4 +548,21 @@ with `Content-Type: application/json`; no automatic redirects or retries occur.
 Reports and fixed validation errors do not include the body. Never put credentials
 in the JSON payload. POST performs an actual request and may cause side effects on
 an incorrectly protected target even without payment: use operator-controlled
-endpoints. This does not sign or pay. CLI POST/file input is not implemented yet.
+endpoints. This does not sign or pay. See the CLI example below.
+
+### Inspect a POST offer (CLI)
+
+```sh
+bun src/cli.ts --check-challenge http://127.0.0.1:8080/v1/echo --network testnet --amount 1000000000000000 --pay-to 0x1234567890123456789012345678901234567890 --method POST --body-file ./request.json --json
+```
+
+Use a non-secret JSON fixture in `request.json`. `--method` accepts uppercase GET
+or POST and defaults to GET. `--body-file` requires explicit POST and a readable
+regular UTF-8 file of at most 16,384 bytes (including whitespace). Relative paths
+resolve from the current directory; paths starting with `--` need a `./` prefix.
+No stdin or inline-body mode is provided. Omit the file for bodyless POST. Invalid
+JSON, UTF-8, missing files and oversized files fail before any HTTP request; errors
+do not echo the path or body. These options are only valid in challenge mode.
+POST really sends the body to the target: use only operator-controlled endpoints,
+which may have side effects if payment protection is misconfigured. No signature,
+retry or payment is performed. This feature is Unreleased until separately published.

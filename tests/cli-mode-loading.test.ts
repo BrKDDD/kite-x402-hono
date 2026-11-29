@@ -3,12 +3,14 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { harness, PAY_TO } from "./helpers.js";
 
 let fixture: string;
 beforeAll(() => {
   fixture = mkdtempSync(join(tmpdir(), "kite-cli-mode-"));
   for (const file of [
     "cli.ts",
+    "cli-body-file.ts",
     "config.ts",
     "config-preflight.ts",
     "networks.ts",
@@ -99,6 +101,153 @@ test("incomplete challenge policy is rejected before loading dependencies", asyn
   ]);
   expect(result.code).toBe(1);
   expect(JSON.parse(result.stdout).error).toContain("Supply --check-challenge");
+});
+
+const challengeArgs = (url: string) => [
+  "--check-challenge",
+  url,
+  "--network",
+  "testnet",
+  "--amount",
+  "1000000000000000",
+  "--pay-to",
+  PAY_TO,
+];
+
+test("CLI sends exact JSON POST, preserves GET and bodyless POST, and redacts reports", async () => {
+  const { app, events } = harness();
+  const requests: { method: string; body: string; type: string | null }[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (req) => {
+      requests.push({
+        method: req.method,
+        body: await req.clone().text(),
+        type: req.headers.get("content-type"),
+      });
+      expect(req.headers.has("authorization")).toBe(false);
+      expect(req.headers.has("payment-signature")).toBe(false);
+      return app.fetch(req);
+    },
+  });
+  const body = '{"prompt":"私密 SECRET"}';
+  writeFileSync(join(fixture, "private body.json"), body);
+  try {
+    for (const extra of [
+      [],
+      ["--method", "POST"],
+      ["--method", "POST", "--body-file", "private body.json"],
+    ]) {
+      const result = await run([
+        ...challengeArgs(`${server.url}v1/echo`),
+        ...extra,
+        "--json",
+      ]);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout).ok).toBe(true);
+      expect(result.stdout + result.stderr).not.toContain("SECRET");
+      expect(result.stdout + result.stderr).not.toContain("private body");
+    }
+    expect(requests).toEqual([
+      { method: "GET", body: "", type: null },
+      { method: "POST", body: "", type: null },
+      { method: "POST", body, type: "application/json" },
+    ]);
+    expect(events).toEqual([]);
+  } finally {
+    await server.stop(true);
+  }
+});
+
+test("CLI rejects bad methods, files and ambiguous options without HTTP or sensitive errors", async () => {
+  let calls = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => {
+      calls++;
+      return new Response();
+    },
+  });
+  writeFileSync(join(fixture, "SECRET-invalid.json"), "SECRET invalid");
+  writeFileSync(
+    join(fixture, "SECRET-big.json"),
+    '"' + "中".repeat(6000) + '"',
+  );
+  writeFileSync(join(fixture, "SECRET-utf8.json"), Buffer.from([34, 255, 34]));
+  try {
+    const variants = [
+      ["--method"],
+      ["--method", "--json"],
+      ["--method", "put"],
+      ["--method", "POST", "--method", "GET"],
+      ["--body-file", "SECRET-missing.json"],
+      ["--method", "POST", "--body-file"],
+      [
+        "--method",
+        "POST",
+        "--body-file",
+        "SECRET-invalid.json",
+        "--body-file",
+        "SECRET-invalid.json",
+      ],
+      ...[
+        "SECRET-invalid.json",
+        "SECRET-big.json",
+        "SECRET-utf8.json",
+        "SECRET-missing.json",
+        ".",
+      ].map((path) => ["--method", "POST", "--body-file", path]),
+    ];
+    for (const extra of variants) {
+      const result = await run([
+        ...challengeArgs(server.url.href),
+        ...extra,
+        "--json",
+      ]);
+      expect(result.code).toBe(1);
+      expect(JSON.parse(result.stdout).ok).toBe(false);
+      expect(result.stdout + result.stderr).not.toContain("SECRET");
+      expect(result.stderr).toBe("");
+    }
+    expect(calls).toBe(0);
+  } finally {
+    await server.stop(true);
+  }
+});
+
+test("POST options cannot silently enter other modes or start the server", async () => {
+  for (const mode of [
+    [],
+    ["--check-config"],
+    ["--probe-service", "https://example.com"],
+  ]) {
+    const result = await run([...mode, "--method", "POST", "--json"]);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stdout).error).toContain(
+      "require --check-challenge",
+    );
+    expect(result.stderr).toBe("");
+  }
+});
+
+test("body-file reader accepts exact byte limit and rejects FIFOs without blocking", async () => {
+  const { readChallengeBodyFile } = await import("../src/cli-body-file.js");
+  const path = join(fixture, "boundary.json");
+  const body = '"' + "中".repeat(5460) + 'xx"';
+  writeFileSync(path, body);
+  expect(Buffer.byteLength(body)).toBe(16384);
+  expect(await readChallengeBodyFile(path)).toBe(body);
+  writeFileSync(path, body + " ");
+  await expect(readChallengeBodyFile(path)).rejects.toThrow("at most 16384");
+  if (process.platform !== "win32") {
+    const fifo = join(fixture, "body.fifo");
+    expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+    await expect(readChallengeBodyFile(fifo)).rejects.toThrow(
+      "regular UTF-8 file",
+    );
+  }
 });
 
 test.each(["--check-confgi", "--unknown", "unexpected-positional"])(

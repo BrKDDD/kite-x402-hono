@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add explicit challenge CLI POST and bounded UTF-8 JSON file input with redacted errors and subprocess integration tests.
+
 - Extend the challenge checker library with explicit POST and optional validated JSON text (16 KiB UTF-8), preserving GET defaults and redacted reports.
 
 - Add fixed acceptance check reason codes and failure-only troubleshooting guidance, with a bilingual reproduction and sharing runbook.
