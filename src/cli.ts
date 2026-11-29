@@ -7,6 +7,8 @@ const valueOptions = new Set([
   "--network",
   "--amount",
   "--pay-to",
+  "--method",
+  "--body-file",
 ]);
 let unsupportedArgument = false;
 for (let index = 0; index < args.length; index++) {
@@ -31,8 +33,17 @@ if (unsupportedArgument) {
   process.exitCode = 1;
 } else if (process.argv.includes("--help")) {
   console.log(
-    "Usage: kite-x402-hono [--check-config [--json]]\n--check-config: validate configuration offline without starting the server\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS: inspect an unpaid 402 challenge\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS\nSee README.md for configuration and examples.",
+    "Usage: kite-x402-hono [--check-config [--json]]\n--check-config: validate configuration offline without starting the server\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS\nSee README.md for configuration and examples.",
   );
+} else if (
+  (args.includes("--method") || args.includes("--body-file")) &&
+  !args.includes("--check-challenge")
+) {
+  const error = "--method and --body-file require --check-challenge.";
+  if (args.includes("--json"))
+    console.log(JSON.stringify({ ok: false, error }));
+  else console.error(error);
+  process.exitCode = 1;
 } else if (process.argv.includes("--check-challenge")) {
   try {
     const args = process.argv.slice(2);
@@ -40,12 +51,24 @@ if (unsupportedArgument) {
       throw new Error("Choose one diagnostic mode.");
     const value = (flag: string) => {
       const at = args.indexOf(flag);
-      return at >= 0 ? args[at + 1] : undefined;
+      if (at < 0) return undefined;
+      if (args.lastIndexOf(flag) !== at)
+        throw new Error("Challenge options must not be repeated.");
+      const result = args[at + 1];
+      if (!result || result.startsWith("--"))
+        throw new Error("Supply a value for each challenge option.");
+      return result;
     };
     const url = value("--check-challenge");
     const expectedNetwork = value("--network");
     const expectedAmount = value("--amount");
     const expectedPayTo = value("--pay-to");
+    const method = value("--method") ?? "GET";
+    const bodyFile = value("--body-file");
+    if (method !== "GET" && method !== "POST")
+      throw new Error("Challenge method must be GET or POST.");
+    if (bodyFile !== undefined && method !== "POST")
+      throw new Error("JSON body requires explicit POST.");
     if (!url || !expectedNetwork || !expectedAmount || !expectedPayTo)
       throw new Error(
         "Supply --check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS.",
@@ -53,8 +76,16 @@ if (unsupportedArgument) {
     const { checkPaymentChallenge, formatPaymentChallenge } = await import(
       "./payment-challenge.js"
     );
+    const jsonBody =
+      bodyFile === undefined
+        ? undefined
+        : await (
+            await import("./cli-body-file.js")
+          ).readChallengeBodyFile(bodyFile);
     const report = await checkPaymentChallenge({
       url,
+      method,
+      ...(jsonBody === undefined ? {} : { jsonBody }),
       expectedNetwork,
       expectedAmount,
       expectedPayTo,

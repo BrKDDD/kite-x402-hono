@@ -299,7 +299,7 @@ timeoutMs?, signal? })` 和 `formatPaymentChallenge(report)`。检查 HTTP 402�
 默认只发起一次不带凭证或支付签名的 GET，不跟随重定向。除本机 HTTP 外要求 HTTPS；
 默认请求超时 5 秒，库参数允许 1–300000 毫秒。编码后头部上限 64 KiB、选项上限 100，
 无需读取响应体，报告不回显远端原文或 URL。目标 URL 不应包含秘密。此工具用于运维，
-不要包装成对公众开放的任意 URL 探测服务。CLI 目前仅检查 GET 报价，不进行付款、上游交付或链上结算。
+不要包装成对公众开放的任意 URL 探测服务。CLI 默认 GET，可显式选择 POST，不进行付款、上游交付或链上结算。
 
 库调用可传入 `signal: controller.signal`（`AbortController` 的信号）取消检查。
 已取消的信号不会发送请求；调用方取消返回 `cancelled`，截止时间到达返回 `timeout`，
@@ -374,4 +374,18 @@ See [Diagnostics and acceptance handoff / 诊断与验收交接](docs/diagnostic
 报告及固定校验错误不回显正文。不要把凭证放进 JSON。
 
 POST 会真实发送请求；目标若未正确保护，未付款也可能产生副作用，因此仅用于操作者控制的接口。
-本工具不签名、不付款。CLI 的 POST/文件输入尚未实现。
+本工具不签名、不付款。CLI 用法见下文。
+
+### POST 报价检查（命令行）
+
+```sh
+bun src/cli.ts --check-challenge http://127.0.0.1:8080/v1/echo --network testnet --amount 1000000000000000 --pay-to 0x1234567890123456789012345678901234567890 --method POST --body-file ./request.json --json
+```
+
+在 request.json 中放入不含秘密的 JSON 测试数据。`--method` 只接受大写 GET/POST，
+默认 GET；`--body-file` 必须显式配合 POST，文件必须是可读的普通 UTF-8 文件，
+最大 16,384 字节（含空白）。相对路径基于当前目录，以 `--` 开头的文件名须加 `./`。
+不支持 stdin 或命令行内嵌正文；省略文件即可发送无正文 POST。非法 JSON、无效 UTF-8、
+文件不存在或过大均在 HTTP 请求前失败，错误不回显路径或正文。这两个参数仅用于挑战检查模式。
+POST 会真实发送正文，只可用于自己控制的接口；支付保护配置错误时可能产生副作用。
+不签名、不重试、不付款。功能仍属 Unreleased，须另行发布才会进入 npm 新版本。
