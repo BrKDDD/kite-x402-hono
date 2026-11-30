@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add three POST-only HTTP diagnostic acceptance checks; summary schema 2 requires all 21 checks and rejects old inputs missing POST evidence.
+
 - Add explicit challenge CLI POST and bounded UTF-8 JSON file input with redacted errors and subprocess integration tests.
 
 - Extend the challenge checker library with explicit POST and optional validated JSON text (16 KiB UTF-8), preserving GET defaults and redacted reports.

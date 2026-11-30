@@ -16,9 +16,9 @@ bun dist/acceptance-report.js > acceptance-summary.md
 ```
 
 Both summary commands run fresh simulations. Check each exit code; a saved file
-alone does not imply success. The summary must have `ok: true` and 18 passing
-checks. Preserve the exact source commit (`git rev-parse HEAD`) separately.
-两次摘要命令各自重新验收；文件存在不代表成功，需检查退出码、ok 和 18 项检查，并另存源码提交 SHA。
+alone does not imply success. The summary must have `ok: true` and 21 passing
+checks and `schemaVersion: 2`. Preserve the exact source commit (`git rev-parse HEAD`) separately.
+两次摘要命令各自重新验收；文件存在不代表成功，需检查退出码、ok 和 21 项检查，并另存源码提交 SHA。
 
 ## What each command establishes / 每条命令证明什么
 
@@ -27,7 +27,7 @@ checks. Preserve the exact source commit (`git rev-parse HEAD`) separately.
 | `bun dist/cli.js --check-config --json`                                           | Validates supplied merchant configuration offline / 离线校验商户配置 | Does not contact services / 不验证连通性                                   |
 | `--probe-service ORIGIN --network testnet --json`                                 | Reads health/readiness/discovery / 读取诊断端点                      | Operator-controlled target; no payment / 仅操作者目标，不付款              |
 | `--check-challenge URL --network testnet --amount ATOMIC --pay-to ADDRESS --json` | Compares an unpaid GET offer to independent policy / 核对未付款报价  | Atomic amount, not decimal price; no signature / 整数最小单位，不签名      |
-| `bun dist/local-acceptance.js --json`                                             | Ten local diagnostic assertions / 十项本地诊断断言                   | Fixed synthetic config; zero payment operations / 固定模拟配置，零支付调用 |
+| `bun dist/local-acceptance.js --json`                                             | Thirteen local diagnostic assertions / 十三项本地诊断断言            | Fixed synthetic config; zero payment operations / 固定模拟配置，零支付调用 |
 | `bun dist/delivery-acceptance.js --json`                                          | Five delivery cases and three retries / 五项交付及三项重试           | Fake signature and settlement stub / 模拟签名与结算                        |
 | `bun dist/acceptance-report.js`                                                   | Sanitized Markdown summary / 脱敏摘要                                | Assertions, not signed execution proof / 不是签名执行证明                  |
 
@@ -90,3 +90,16 @@ Day 10 is documentation and validation, not a new payment capability. These are
 AI-assisted contributions; the maintainer remains responsible for understanding
 and reviewing them. Eligibility is determined by the program organizers.
 第十天是文档与核验，不是新增支付功能；AI 辅助贡献仍由维护者理解和审核，活动有效性由组织者认定。
+
+## POST acceptance / POST 验收
+
+The local runner now includes a POST-only loopback route. Three checks require a
+matching 402 offer, rejection of an incorrect amount, and exactly two requests
+with the original UTF-8 JSON and content type, without credentials or payment headers.
+These are library-over-HTTP checks; CLI file handling is covered separately by
+subprocess tests. No raw payload enters the summary. All diagnostic payment counts
+must remain zero. Schema 2 requires 21 checks; old 18-check inputs fail with missing
+POST checks. Consumers pinned to schema 1 must explicitly update their expectations.
+本地验收新增 POST 专用回环路由：检查正确报价、错误金额拒绝及两次请求的正文/头部保真。
+这是库接口的 HTTP 验收；CLI 文件输入由独立子进程测试覆盖。报告不保留正文，诊断支付调用须为零。
+版本 2 要求 21 项检查，旧 18 项数据会因缺少 POST 检查失败；固定版本 1 的消费者需要显式升级。

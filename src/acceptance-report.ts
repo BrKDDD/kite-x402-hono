@@ -12,6 +12,9 @@ const names = {
     "unpaid_challenge_matches",
     "wrong_amount_rejected",
     "wrong_recipient_rejected",
+    "post_challenge_matches",
+    "post_wrong_amount_rejected",
+    "post_request_preserved",
     "no_payment_operations",
   ],
   delivery: [
@@ -30,7 +33,7 @@ export type AcceptanceCheckReason =
   | "invalid_result"
   | "assertion_failed";
 export interface AcceptanceEvidence {
-  schemaVersion: 1;
+  schemaVersion: 2;
   scope: "local-simulation-only";
   ok: boolean;
   checks: {
@@ -101,7 +104,7 @@ export function summarizeAcceptance(
       d.retries.length === names.retries.length,
   };
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     scope: "local-simulation-only",
     ok: suites.diagnostics && suites.delivery,
     suites,

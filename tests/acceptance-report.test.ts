@@ -8,10 +8,33 @@ import { runLocalAcceptance } from "../src/local-acceptance.js";
 import { runDeliveryAcceptance } from "../src/delivery-acceptance.js";
 const fixtures = async () =>
   Promise.all([runLocalAcceptance(), runDeliveryAcceptance()]);
-test("combined report requires all eighteen checks and explicit simulation scope", async () => {
+test("schema 2 rejects old reports and every failed or missing POST check", async () => {
+  const [l, d] = await fixtures();
+  const postChecks = l.checks.filter((c) => c.name.startsWith("post_"));
+  expect(postChecks).toHaveLength(3);
+  const old = summarizeAcceptance(
+    { ...l, checks: l.checks.filter((c) => !c.name.startsWith("post_")) },
+    d,
+  );
+  expect(old.ok).toBe(false);
+  expect(old.checks.filter((c) => c.reason === "missing")).toHaveLength(3);
+  for (const post of postChecks) {
+    for (const checks of [
+      l.checks.filter((c) => c.name !== post.name),
+      l.checks.map((c) => (c.name === post.name ? { ...c, ok: false } : c)),
+      [...l.checks, post],
+    ])
+      expect(summarizeAcceptance({ ...l, checks }, d).ok).toBe(false);
+  }
+  expect(JSON.stringify(summarizeAcceptance(l, d))).not.toContain(
+    "本地 POST 验收",
+  );
+});
+test("combined report requires all twenty-one checks and explicit simulation scope", async () => {
   const r = await runAcceptanceReport();
   expect(r.ok).toBe(true);
-  expect(r.checks).toHaveLength(18);
+  expect(r.schemaVersion).toBe(2);
+  expect(r.checks).toHaveLength(21);
   expect(r.scope).toBe("local-simulation-only");
   expect(formatAcceptanceEvidence(r)).toContain(
     "No real cryptographic verification",
@@ -57,7 +80,7 @@ test("invalid inputs produce fixed failed evidence", () => {
   for (const value of [null, undefined, [], "secret", {}]) {
     const r = summarizeAcceptance(value, value);
     expect(r.ok).toBe(false);
-    expect(r.checks).toHaveLength(18);
+    expect(r.checks).toHaveLength(21);
   }
 });
 
