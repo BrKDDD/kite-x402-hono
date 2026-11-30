@@ -1,5 +1,12 @@
 import { Hono } from "hono";
 
+const rawPort = process.env.EXAMPLE_UPSTREAM_PORT ?? "8081";
+const port = Number(rawPort);
+if (!/^\d+$/.test(rawPort) || port > 65535) {
+  console.error("EXAMPLE_UPSTREAM_PORT must be an integer from 0 to 65535.");
+  process.exit(1);
+}
+
 const app = new Hono();
 app.get("/echo", (c) =>
   c.json({
@@ -15,7 +22,7 @@ app.get("/fail", (c) =>
 );
 const server = Bun.serve({
   hostname: "127.0.0.1",
-  port: 8081,
+  port,
   fetch: app.fetch,
 });
 console.log(`Example upstream: ${server.url}`);

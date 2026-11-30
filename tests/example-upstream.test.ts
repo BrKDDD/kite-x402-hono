@@ -1,0 +1,70 @@
+import { expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+
+const example = fileURLToPath(
+  new URL("../examples/upstream.ts", import.meta.url),
+);
+
+test("two example servers can run on independently assigned loopback ports", async () => {
+  const servers = Array.from({ length: 2 }, () =>
+    Bun.spawn([process.execPath, "--no-env-file", example], {
+      env: { ...process.env, EXAMPLE_UPSTREAM_PORT: "0" },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 3000,
+    }),
+  );
+  try {
+    const urls = await Promise.all(
+      servers.map(async (server) => {
+        const output = server.stdout.getReader();
+        try {
+          const decoder = new TextDecoder();
+          let line = "";
+          while (!line.includes("\n")) {
+            const { done, value } = await output.read();
+            if (done)
+              throw new Error("Example exited without printing its URL.");
+            line += decoder.decode(value, { stream: true });
+          }
+          expect(line).toStartWith("Example upstream: ");
+          return new URL(line.trim().slice("Example upstream: ".length));
+        } finally {
+          output.releaseLock();
+        }
+      }),
+    );
+    expect(new Set(urls.map((url) => url.port)).size).toBe(2);
+    for (const url of urls) {
+      expect(url.hostname).toBe("127.0.0.1");
+      const response = await fetch(new URL("/echo?message=hello", url), {
+        signal: AbortSignal.timeout(1000),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        message: "hello",
+        method: "GET",
+      });
+    }
+  } finally {
+    servers.forEach((server) => server.kill());
+    await Promise.all(servers.map((server) => server.exited));
+  }
+});
+
+test.each(["65536", "-1", "1.5", ""])(
+  "example rejects invalid port %j before listening",
+  (port) => {
+    const result = Bun.spawnSync([process.execPath, "--no-env-file", example], {
+      env: { ...process.env, EXAMPLE_UPSTREAM_PORT: port },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 2000,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toContain(
+      "EXAMPLE_UPSTREAM_PORT must be an integer from 0 to 65535.",
+    );
+  },
+);
