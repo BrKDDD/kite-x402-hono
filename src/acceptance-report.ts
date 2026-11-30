@@ -160,9 +160,14 @@ export async function runAcceptanceReport(): Promise<AcceptanceEvidence> {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== "--json")) {
-    console.error("Usage: bun dist/acceptance-report.js [--json]");
+  const usage = "Usage: bun dist/acceptance-report.js [--json | --help]";
+  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+    console.error(usage);
     process.exitCode = 1;
+  } else if (args.includes("--help")) {
+    console.log(
+      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--json  Print the summary as JSON instead.`,
+    );
   } else {
     const report = await runAcceptanceReport();
     console.log(

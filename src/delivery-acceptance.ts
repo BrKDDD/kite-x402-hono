@@ -263,13 +263,19 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
 }
 
 if (import.meta.main) {
-  if (process.argv.slice(2).some((arg) => arg !== "--json")) {
-    console.error("Usage: bun dist/delivery-acceptance.js [--json]");
+  const args = process.argv.slice(2);
+  const usage = "Usage: bun dist/delivery-acceptance.js [--json | --help]";
+  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+    console.error(usage);
     process.exitCode = 1;
+  } else if (args.includes("--help")) {
+    console.log(
+      `${usage}\nRun simulated payment delivery and retry checks.\n--json  Print the scenario results as JSON.`,
+    );
   } else {
     const report = await runDeliveryAcceptance();
     console.log(
-      process.argv.includes("--json")
+      args.includes("--json")
         ? JSON.stringify(report)
         : [
             "SIMULATED delivery only; no real signature verification or on-chain settlement.",

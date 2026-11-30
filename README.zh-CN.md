@@ -310,9 +310,11 @@ timeoutMs?, signal? })` 和 `formatPaymentChallenge(report)`。检查 HTTP 402�
 ### 可重复的本地模拟验收
 
 在仓库运行 `npm run acceptance:local`（需要 Bun）。如需纯 JSON，先执行
-`npm run build`，再运行 `bun dist/local-acceptance.js --json`。全部断言通过退出码才为 0。
+`npm run build`，再运行 `bun dist/local-acceptance.js --json`。运行验收时，全部断言通过退出码才为 0。
 安装包含本功能的 npm 包后，可运行
 `bun node_modules/kite-x402-hono/dist/local-acceptance.js --json`。
+
+本地验收、交付验收和验收摘要命令均支持 `--help`，显示用法并成功退出，不运行模拟。
 
 验收使用明确的模拟测试网配置、随机分配端口的本机 HTTP 服务和注入的模拟 facilitator，
 不读取商户环境变量，不需要钱包、私钥、余额或远程服务。串联配置预检、健康/就绪/发现探测、
