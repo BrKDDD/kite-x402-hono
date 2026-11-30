@@ -15,7 +15,7 @@ bun dist/acceptance-report.js > acceptance-summary.md
 ```
 
 Each command performs a fresh run. Exit 0 means all assertions passed; 1 means failure.
-每条命令重新执行验收，退出 0 才代表通过。JSON 的 schemaVersion 1 新增 reason 字段，旧字段不变。
+每条命令重新执行验收，退出 0 才代表通过。JSON 的 schemaVersion 2 要求 21 项检查（含 3 项 POST 诊断）；旧 18 项输入会报告缺项失败。
 
 ## Locate / 定位
 
