@@ -383,6 +383,8 @@ This is offline configuration validation only: it does not bind a server port, c
 
 ### Gateway service diagnostics
 
+Use `--network` with `--probe-service` or `--check-challenge`. Only the challenge checker accepts `--amount` and `--pay-to`. Misplaced options exit with status 1 before gateway startup, offline preflight, or diagnostic HTTP requests.
+
 After starting a gateway, run:
 
 ```sh

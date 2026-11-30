@@ -36,20 +36,17 @@ afterAll(() => {
   rmSync(target, { recursive: true, force: true });
 });
 
-async function run(args: string[]) {
-  const child = Bun.spawn(
-    [process.execPath, "--no-env-file", join(fixture, "cli.ts"), ...args],
-    {
-      cwd: fixture,
-      env: {
-        PAY_TO: "0x1234567890123456789012345678901234567890",
-        UPSTREAM_URL: "http://localhost:8081",
-        KITE_NETWORK: "testnet",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
+async function run(args: string[], cli = join(fixture, "cli.ts")) {
+  const child = Bun.spawn([process.execPath, "--no-env-file", cli, ...args], {
+    cwd: fixture,
+    env: {
+      PAY_TO: "0x1234567890123456789012345678901234567890",
+      UPSTREAM_URL: "http://localhost:8081",
+      KITE_NETWORK: "testnet",
     },
-  );
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const timer = setTimeout(() => child.kill(), 4000);
   try {
     const [stdout, stderr, code] = await Promise.all([
@@ -311,3 +308,59 @@ test.each(["--probe-service", "--check-challenge"])(
     }
   },
 );
+
+test.each([
+  ["--network", "testnet"],
+  ["--amount", "1000"],
+  ["--pay-to", PAY_TO],
+])(
+  "rejects misplaced %s before startup or offline preflight",
+  async (flag, value) => {
+    const startup = await run([flag, value]);
+    expect(startup.code).toBe(1);
+    expect(startup.stderr).toContain(flag);
+    expect(startup.stdout).toBe("");
+
+    const offline = await run(["--check-config", flag, value, "--json"]);
+    expect(offline.code).toBe(1);
+    expect(JSON.parse(offline.stdout)).toMatchObject({ ok: false });
+    expect(offline.stderr).toBe("");
+  },
+);
+
+test("rejects challenge policy options before a service probe makes requests", async () => {
+  let calls = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => {
+      calls++;
+      return Response.json({});
+    },
+  });
+  try {
+    for (const [flag, value] of [
+      ["--amount", "1000"],
+      ["--pay-to", PAY_TO],
+    ] as const) {
+      const result = await run(
+        [
+          "--probe-service",
+          server.url.origin,
+          "--network",
+          "testnet",
+          flag,
+          value,
+          "--json",
+        ],
+        fileURLToPath(new URL("../src/cli.ts", import.meta.url)),
+      );
+      expect(calls).toBe(0);
+      expect(result.code).toBe(1);
+      expect(JSON.parse(result.stdout).error).toContain("--check-challenge");
+      expect(result.stdout).not.toContain(value);
+    }
+  } finally {
+    await server.stop(true);
+  }
+});

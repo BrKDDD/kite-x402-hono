@@ -262,6 +262,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 ### 网关服务探测
 
+`--network` 需配合 `--probe-service` 或 `--check-challenge` 使用，`--amount` 和 `--pay-to` 仅适用于 `--check-challenge`。参数用错模式时，CLI 在启动网关、执行离线预检或发起诊断 HTTP 请求前以状态码 1 退出。
+
 启动网关后运行：
 
 ```sh
