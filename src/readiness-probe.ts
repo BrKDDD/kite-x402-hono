@@ -35,6 +35,7 @@ export interface ReadinessProbeOptions {
 export class ReadinessProbe {
   private inFlight: Promise<ReadinessSnapshot> | undefined;
   private lastSnapshot: ReadinessSnapshot | null = null;
+  private cachedAt = 0;
   private readonly cacheTtlMs: number;
   private readonly defaultTimeoutMs: number;
   private readonly targets: ProbeTarget[] = [];
@@ -123,7 +124,7 @@ export class ReadinessProbe {
     if (
       !force &&
       this.lastSnapshot &&
-      now - this.lastSnapshot.timestamp < this.cacheTtlMs
+      performance.now() - this.cachedAt < this.cacheTtlMs
     ) {
       return {
         ...this.lastSnapshot,
@@ -165,7 +166,10 @@ export class ReadinessProbe {
     };
 
     // 目标变更后完成的旧批次不能恢复过时缓存，也不能覆盖较新的结果。
-    if (revision === this.targetRevision) this.lastSnapshot = snapshot;
+    if (revision === this.targetRevision) {
+      this.lastSnapshot = snapshot;
+      this.cachedAt = performance.now();
+    }
     return snapshot;
   }
 }
