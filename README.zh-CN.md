@@ -23,6 +23,11 @@ cp .env.example .env
 bun run example
 ```
 
+示例默认监听本机回环地址的 8081 端口。如果端口已占用，可运行
+`EXAMPLE_UPSTREAM_PORT=8082 bun run example`，再把 `.env` 的 `UPSTREAM_URL`
+设为 `http://127.0.0.1:8082`。也可设 `EXAMPLE_UPSTREAM_PORT=0` 让系统分配端口，
+然后把示例输出的 URL 填入 `UPSTREAM_URL`。
+
 在另一个终端启动代理：
 
 ```sh
@@ -240,6 +245,8 @@ AI 工具参与了开发；BrK 审核并负责此贡献。项目自己的 Wrappe
 
 PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-review-2026-11-06.md)。新增工具需要显式接入应用。
 
+可选组件 `PrometheusMetricsExporter` 的 `incPaymentSettled` 方法要求成功和失败结算均传入非负 `bigint` 金额。金额无效时，方法会在更新任何指标前抛出异常。
+
 ### 可选的结构化错误处理器
 
 通过 `app.onError(structuredErrorLogger({ sink: console.error }))` 显式注册；不要使用 `app.use`，因为 Hono 会先处理路由异常。该工具从包根目录导出，注册会替换原有异常处理器，所有捕获异常统一返回 500（包括抛出的 HTTP 异常）；业务响应应正常返回，或另行组合异常策略。默认 `createApp()` 行为保持不变。
@@ -262,6 +269,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 ### 网关服务探测
 
+`--network` 需配合 `--probe-service` 或 `--check-challenge` 使用，`--amount` 和 `--pay-to` 仅适用于 `--check-challenge`。参数用错模式时，CLI 在启动网关、执行离线预检或发起诊断 HTTP 请求前以状态码 1 退出。
+
 启动网关后运行：
 
 ```sh
@@ -273,7 +282,7 @@ bun dist/cli.js --probe-service https://your-gateway.example --network mainnet -
 
 与通用 ReadinessProbe 的 HTTP 状态探测不同，该工具只请求同一网关的 `/healthz`、`/readyz`、`/.well-known/x402`，校验响应结构、预期 Kite 网络、代币地址/精度及基本支付发现字段。能区分维护模式、支付服务不可用、不支持目标网络，以及连接失败、超时、重定向、HTTP 错误和网络/资产/协议不匹配。发现信息遵循本网关的格式，不代表通用 x402 标准。
 
-三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。库调用 `probeService({ origin, expectedNetwork, timeoutMs })` 可设置 1–300000 毫秒超时；自定义 fetch 必须遵守取消信号。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
+三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。库调用 `probeService({ origin, expectedNetwork, timeoutMs })` 可设置 1–300000 毫秒超时。即使注入的 fetch 忽略取消信号，调用方的等待时间仍受该截止时间限制。探测器会尝试取消迟到的响应体，底层 I/O 的终止和资源释放由传输实现负责。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
 
 探测通过只说明诊断接口的报告符合预期，不调用付费接口，不证明上游可用、钱包所有权或真实支付成功，也不将价格和收款地址与商户策略比对。目标地址必须由操作人员控制，不应将任意 URL 探测暴露为公共接口。请求可能被网关记入日志，就绪检查会触发网关查询支付服务。
 
@@ -310,9 +319,11 @@ timeoutMs?, signal? })` 和 `formatPaymentChallenge(report)`。检查 HTTP 402�
 ### 可重复的本地模拟验收
 
 在仓库运行 `npm run acceptance:local`（需要 Bun）。如需纯 JSON，先执行
-`npm run build`，再运行 `bun dist/local-acceptance.js --json`。全部断言通过退出码才为 0。
+`npm run build`，再运行 `bun dist/local-acceptance.js --json`。运行验收时，全部断言通过退出码才为 0。
 安装包含本功能的 npm 包后，可运行
 `bun node_modules/kite-x402-hono/dist/local-acceptance.js --json`。
+
+本地验收、交付验收和验收摘要命令均支持 `--help`，显示用法并成功退出，不运行模拟。
 
 验收使用明确的模拟测试网配置、随机分配端口的本机 HTTP 服务和注入的模拟 facilitator，
 不读取商户环境变量，不需要钱包、私钥、余额或远程服务。串联配置预检、健康/就绪/发现探测、

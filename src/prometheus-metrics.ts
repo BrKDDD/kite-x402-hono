@@ -35,6 +35,8 @@ export class PrometheusMetricsExporter {
   }
 
   public incPaymentSettled(amountAtomic: bigint, success: boolean): void {
+    if (typeof amountAtomic !== "bigint")
+      throw new TypeError("Settled volume must be a bigint");
     if (amountAtomic < 0n) throw new Error("Negative settled volume");
     if (success) {
       this.paymentsSettled += 1;
@@ -83,6 +85,10 @@ export class PrometheusMetricsExporter {
         "# HELP x402_avg_latency_milliseconds Average latency of facilitator operations",
         "# TYPE x402_avg_latency_milliseconds gauge",
         `x402_avg_latency_milliseconds ${avgLatency.toFixed(2)}`,
+        "# HELP x402_facilitator_duration_seconds Observed facilitator operation durations in seconds",
+        "# TYPE x402_facilitator_duration_seconds summary",
+        `x402_facilitator_duration_seconds_sum ${this.totalLatencyMs / 1000}`,
+        `x402_facilitator_duration_seconds_count ${this.latencyObservations}`,
       ].join("\n") + "\n"
     );
   }

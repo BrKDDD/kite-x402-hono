@@ -38,6 +38,15 @@ const paths = ["/healthz", "/readyz", "/.well-known/x402"] as const;
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function discard(response: Response | undefined): void {
+  // Cleanup must never replace an endpoint diagnostic, even for a custom fetch response.
+  // Read the body getter inside the guard so a hostile Response cannot escape either.
+  try {
+    void response?.body?.cancel().catch(() => {});
+  } catch {
+    /* best effort */
+  }
+}
 function validate(
   path: string,
   body: unknown,
@@ -118,17 +127,32 @@ export async function probeService(
   const checks = await Promise.all(
     paths.map(async (path): Promise<ServiceEndpointResult> => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let expire!: () => void;
+      const deadline = new Promise<never>((_, reject) => {
+        expire = reject;
+      });
+      const timer = setTimeout(() => {
+        controller.abort();
+        expire();
+      }, timeoutMs);
       let response: Response | undefined;
       let code: ServiceProbeCode;
       try {
-        response = await fetchFn(new URL(path, url.origin).href, {
-          method: "GET",
-          redirect: "manual",
-          credentials: "omit",
-          headers: { Accept: "application/json" },
-          signal: controller.signal,
+        const pending = Promise.resolve(
+          fetchFn(new URL(path, url.origin).href, {
+            method: "GET",
+            redirect: "manual",
+            credentials: "omit",
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          }),
+        ).then((result) => {
+          // The report may already be complete when a custom fetch returns.
+          if (controller.signal.aborted)
+            void result.body?.cancel().catch(() => {});
+          return result;
         });
+        response = await Promise.race([pending, deadline]);
         if (response.status >= 300 && response.status < 400) code = "redirect";
         else if (
           response.status !== 200 &&
@@ -157,7 +181,7 @@ export async function probeService(
       } finally {
         clearTimeout(timer);
         // Do not wait for a remote producer's cancellation to complete.
-        void response?.body?.cancel().catch(() => {});
+        discard(response);
       }
       return {
         path,

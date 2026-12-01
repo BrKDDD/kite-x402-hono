@@ -33,6 +33,8 @@ const blocked = new Set([
 
 export function cleanHeaders(source: Headers, authHeader: string): Headers {
   const headers = new Headers(source);
+  // Headers 的键已转小写；配置名称也须按 HTTP 大小写无关规则比较，避免透传调用方认证值。
+  const normalizedAuthHeader = authHeader.toLowerCase();
   const connectionTokens = (headers.get("connection") ?? "")
     .split(",")
     .map((token) => token.trim().toLowerCase());
@@ -41,7 +43,7 @@ export function cleanHeaders(source: Headers, authHeader: string): Headers {
       blocked.has(key) ||
       (key === "x-request-id" &&
         !REQUEST_ID_PATTERN.test(headers.get(key) ?? "")) ||
-      key === authHeader ||
+      key === normalizedAuthHeader ||
       connectionTokens.includes(key) ||
       key.startsWith("x402-") ||
       key.startsWith("access-control-")
@@ -66,8 +68,12 @@ export async function readLimited(
   const cancel = () => {
     if (cancelled) return;
     cancelled = true;
-    // Cleanup belongs to the stream producer and must not block a failure response.
-    void reader.cancel().catch(() => {});
+    // Cleanup belongs to the stream producer and must not replace the read diagnostic.
+    try {
+      void reader.cancel().catch(() => {});
+    } catch {
+      /* best effort */
+    }
   };
   signal?.addEventListener("abort", cancel, { once: true });
   const chunks: Uint8Array[] = [];
@@ -85,7 +91,8 @@ export async function readLimited(
       if (size > limit) {
         throw new BodyTooLarge();
       }
-      chunks.push(value);
+      // 生产者可能复用缓冲区；消费时复制字节，且不能使用 Buffer.slice 的共享视图。
+      chunks.push(new Uint8Array(value));
     }
   } finally {
     signal?.removeEventListener("abort", cancel);

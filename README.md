@@ -25,6 +25,11 @@ cp .env.example .env
 bun run example
 ```
 
+The example listens on loopback port 8081 by default. If it is busy, start it
+with `EXAMPLE_UPSTREAM_PORT=8082 bun run example` and set `UPSTREAM_URL=http://127.0.0.1:8082`
+in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
+copy the URL the example prints into `UPSTREAM_URL`.
+
 In another terminal in the same directory:
 
 ```sh
@@ -339,6 +344,17 @@ wrapper/configuration/test work is distinguished from upstream SDK functionality
 
 `/stats` and `/metrics` are public, process-local diagnostics and reset on restart. Restrict them at your ingress if traffic or memory data should be private. `successful` counts final 2xx responses after payment middleware completes.
 
+Applications using the standalone `PrometheusMetricsExporter` can call
+`observeLatency(milliseconds)` for each facilitator operation and expose
+`toPrometheusString()` on their own scrape endpoint. To compute mean duration
+in seconds over five minutes across all instances of a job, use:
+
+```promql
+sum by (job) (rate(x402_facilitator_duration_seconds_sum[5m]))
+/
+sum by (job) (rate(x402_facilitator_duration_seconds_count[5m]))
+```
+
 `/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it.
 
 Access logs omit query strings, bodies and payment signatures. `clientIp` uses the same resolved identity as the firewall and rate limiter. JSON is recommended for production.
@@ -352,6 +368,8 @@ Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct 
 The next release includes optional library components and security corrections described in [the PR review report](docs/pr-review-2026-11-04.md). Utilities require explicit integration; adding a helper does not automatically enable dynamic prices, cached payment authorization, webhooks, sessions, distributed limiting or response compression. Forwarded client IP headers are disabled by default; configure trusted proxies explicitly when deploying behind an ingress.
 
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
+
+The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
 
 ### Optional structured error handler
 
@@ -383,6 +401,8 @@ This is offline configuration validation only: it does not bind a server port, c
 
 ### Gateway service diagnostics
 
+Use `--network` with `--probe-service` or `--check-challenge`. Only the challenge checker accepts `--amount` and `--pay-to`. Misplaced options exit with status 1 before gateway startup, offline preflight, or diagnostic HTTP requests.
+
 After starting a gateway, run:
 
 ```sh
@@ -394,7 +414,7 @@ Use source or built commands until a package containing the feature is published
 
 Unlike generic `ReadinessProbe`, which checks transport status for arbitrary targets, this tool reads only `/healthz`, `/readyz` and `/.well-known/x402` on one operator-supplied gateway origin. It verifies HTTP 200 and response shape, expected Kite network, advertised token address/decimals and basic discovery payment fields. Readiness failures distinguish maintenance, facilitator unavailable and network not offered. Other outcomes include unreachable, timeout, redirect, HTTP error, invalid response and network/asset/protocol mismatch. The discovery schema is this wrapper's format, not a universal x402 schema.
 
-Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Library callers can use `probeService({ origin, expectedNetwork, timeoutMs })` with a 1–300000 ms timeout, and `formatServiceProbe(report)`. Optional injected fetch implementations must honor abort signals. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
+Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Library callers can use `probeService({ origin, expectedNetwork, timeoutMs })` with a 1–300000 ms timeout, and `formatServiceProbe(report)`. The deadline bounds the caller’s wait even if an injected fetch ignores its abort signal. The probe attempts to cancel a late response body. The transport is responsible for stopping the underlying I/O and releasing its resources. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
 
 This tool reports what the gateway advertises; it does not call `/v1/*`, verify wallet ownership, prove upstream readiness or perform settlement. It does not compare price/receiver against a merchant policy. Use only operator-controlled target input; do not expose arbitrary target URLs as a public web service. Health/readiness requests may appear in access logs and readiness can cause the gateway to query its facilitator.
 
@@ -454,9 +474,12 @@ const report = await pending; // code: "cancelled"
 ### Repeatable local acceptance
 
 Run `npm run acceptance:local` from the checkout (Bun required). For clean JSON,
-run `npm run build` once, then `bun dist/local-acceptance.js --json`. Exit status
-is 0 only when every acceptance assertion passes. After installing a package
+run `npm run build` once, then `bun dist/local-acceptance.js --json`. An acceptance run
+exits 0 only when every assertion passes. After installing a package
 containing this feature, run `bun node_modules/kite-x402-hono/dist/local-acceptance.js --json`.
+
+The local, delivery, and summary runners all accept `--help` to print usage and
+exit successfully without running the simulation.
 
 The runner uses explicit synthetic testnet configuration, a loopback HTTP server
 on an automatically allocated port, and an injected simulated facilitator. It

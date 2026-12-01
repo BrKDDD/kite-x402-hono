@@ -29,13 +29,12 @@ export class ResponseSigner {
   private keyId: string;
 
   constructor(options: ResponseSignerOptions) {
-    if (
-      !options.signingSecret ||
-      Buffer.byteLength(options.signingSecret) < 32
-    ) {
+    // 校验和安装同一个密钥值，避免有状态 getter 在校验后替换为短密钥。
+    const signingSecret = options.signingSecret;
+    if (!signingSecret || Buffer.byteLength(signingSecret) < 32) {
       throw new Error("signingSecret must be at least 32 bytes");
     }
-    this.secret = options.signingSecret;
+    this.secret = signingSecret;
     this.keyId = options.keyId ?? "kite-receipt-k1";
   }
 
@@ -95,33 +94,43 @@ export class ResponseSigner {
     responseBody: string,
     maxAgeMs: number = 300_000,
   ): boolean {
+    // getter 可能逐次变化；时效、内容和 MAC 必须基于同一份回执快照。
+    const snapshot: ResponseReceipt = {
+      paymentTxHash: receipt.paymentTxHash,
+      requestId: receipt.requestId,
+      timestampMs: receipt.timestampMs,
+      statusCode: receipt.statusCode,
+      bodyHash: receipt.bodyHash,
+      signature: receipt.signature,
+    };
+    const now = Date.now();
     if (
-      !isHttpStatusCode(receipt.statusCode) ||
+      !isHttpStatusCode(snapshot.statusCode) ||
       !Number.isFinite(maxAgeMs) ||
       maxAgeMs < 0 ||
-      !Number.isSafeInteger(receipt.timestampMs) ||
-      receipt.timestampMs > Date.now() ||
-      Date.now() - receipt.timestampMs > maxAgeMs
+      !Number.isSafeInteger(snapshot.timestampMs) ||
+      snapshot.timestampMs > now ||
+      now - snapshot.timestampMs > maxAgeMs
     ) {
       return false; // 状态或时效不合法时，不能认证为有效回执。
     }
 
     const computedBodyHash = this.hashContent(responseBody);
-    if (computedBodyHash !== receipt.bodyHash) {
+    if (computedBodyHash !== snapshot.bodyHash) {
       return false; // Body mismatch
     }
 
     const expected = this.mac(
-      receipt.paymentTxHash,
-      receipt.requestId,
-      receipt.statusCode,
+      snapshot.paymentTxHash,
+      snapshot.requestId,
+      snapshot.statusCode,
       computedBodyHash,
-      receipt.timestampMs,
+      snapshot.timestampMs,
     );
-    if (!/^hmac_[a-f0-9]{64}$/.test(receipt.signature)) return false;
+    if (!/^hmac_[a-f0-9]{64}$/.test(snapshot.signature)) return false;
     return timingSafeEqual(
       Buffer.from(expected),
-      Buffer.from(receipt.signature),
+      Buffer.from(snapshot.signature),
     );
   }
   private mac(

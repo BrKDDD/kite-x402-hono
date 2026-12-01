@@ -20,6 +20,8 @@ export interface DeliveryAcceptanceReport {
     statuses: number[];
     events: string[];
   }[];
+  /** Scenarios whose server cleanup failed. Kept separate from delivery verdicts. */
+  cleanupFailures: Scenario[];
   scenarios: {
     name: Scenario;
     ok: boolean;
@@ -32,6 +34,7 @@ export interface DeliveryAcceptanceReport {
 export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport> {
   const retries: DeliveryAcceptanceReport["retries"] = [];
   const results: DeliveryAcceptanceReport["scenarios"] = [];
+  const cleanupFailures: Scenario[] = [];
   for (const name of scenarios) {
     const events: string[] = [];
     let server: ReturnType<typeof Bun.serve> | undefined;
@@ -108,7 +111,13 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
       const encoded = response.headers.get("payment-required");
       if (response.status !== 402 || !encoded || events.length)
         throw new Error("Invalid initial challenge");
-      await response.body?.cancel();
+      // Best effort: cleanup of a response we already inspected must not
+      // replace the challenge diagnostic we just established.
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* best effort */
+      }
       if (name === "unpaid") {
         status = 402;
         ok = true;
@@ -240,7 +249,11 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
         try {
           await server.stop(true);
         } catch {
-          ok = false;
+          // Cleanup is its own signal. A server that refuses to stop is a real
+          // problem, but it does not invalidate the HTTP outcome and call order
+          // that were already observed. Do not leak the raw error into a report
+          // that is intentionally safe to print.
+          cleanupFailures.push(name);
         }
       }
     }
@@ -255,33 +268,48 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
     ok:
       results.every((r) => r.ok) &&
       retries.length === 3 &&
-      retries.every((r) => r.ok),
+      retries.every((r) => r.ok) &&
+      cleanupFailures.length === 0,
     retries,
+    cleanupFailures,
     scope: "simulated-delivery-only",
     scenarios: results,
   };
 }
 
+/** Human-readable report. Cleanup failures must be visible next to verdicts. */
+export function formatDeliveryReport(report: DeliveryAcceptanceReport): string {
+  return [
+    "SIMULATED delivery only; no real signature verification or on-chain settlement.",
+    ...report.cleanupFailures.map(
+      (name) => `FAIL cleanup ${name}: server.stop(true) failed`,
+    ),
+    ...report.retries.map(
+      (r) => `${r.ok ? "PASS" : "FAIL"} ${r.name}: ${r.statuses.join(" -> ")}`,
+    ),
+    ...report.scenarios.map(
+      (s) =>
+        `${s.ok ? "PASS" : "FAIL"} ${s.name}: ${s.events.join(" -> ") || "no payment calls"}`,
+    ),
+  ].join("\n");
+}
+
 if (import.meta.main) {
-  if (process.argv.slice(2).some((arg) => arg !== "--json")) {
-    console.error("Usage: bun dist/delivery-acceptance.js [--json]");
+  const args = process.argv.slice(2);
+  const usage = "Usage: bun dist/delivery-acceptance.js [--json | --help]";
+  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+    console.error(usage);
     process.exitCode = 1;
+  } else if (args.includes("--help")) {
+    console.log(
+      `${usage}\nRun simulated payment delivery and retry checks.\n--json  Print the scenario results as JSON.`,
+    );
   } else {
     const report = await runDeliveryAcceptance();
     console.log(
-      process.argv.includes("--json")
+      args.includes("--json")
         ? JSON.stringify(report)
-        : [
-            "SIMULATED delivery only; no real signature verification or on-chain settlement.",
-            ...report.retries.map(
-              (r) =>
-                `${r.ok ? "PASS" : "FAIL"} ${r.name}: ${r.statuses.join(" -> ")}`,
-            ),
-            ...report.scenarios.map(
-              (s) =>
-                `${s.ok ? "PASS" : "FAIL"} ${s.name}: ${s.events.join(" -> ") || "no payment calls"}`,
-            ),
-          ].join("\n"),
+        : formatDeliveryReport(report),
     );
     process.exitCode = report.ok ? 0 : 1;
   }
