@@ -225,7 +225,6 @@ export class IdempotencyCache {
     // never reclaimed here.
     this.reclaimExpired(now);
 
-
     const existing = this.records.get(key);
     if (existing) {
       if (existing.fingerprint !== fingerprint) {
