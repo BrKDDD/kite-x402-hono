@@ -31,12 +31,13 @@ export const createSchemeValidator = (
   const facilitatorRequired = policy.facilitatorRequired;
   return async (c: Context, next: Next) => {
     const payment = await resolve?.(c);
+    // 必须由可信服务端明确确认；字符串或对象的真值不能替代验证结果。
     if (
       !payment ||
       !acceptedSchemes.includes(payment.scheme) ||
       !Number.isFinite(payment.amountUsd) ||
       payment.amountUsd < minAmountUsd ||
-      (facilitatorRequired && !payment.facilitatorVerified)
+      (facilitatorRequired && payment.facilitatorVerified !== true)
     ) {
       return c.json({ error: "payment_policy_not_satisfied" }, 402, {
         "cache-control": "no-store",
