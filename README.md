@@ -456,9 +456,12 @@ const report = await pending; // code: "cancelled"
 ### Repeatable local acceptance
 
 Run `npm run acceptance:local` from the checkout (Bun required). For clean JSON,
-run `npm run build` once, then `bun dist/local-acceptance.js --json`. Exit status
-is 0 only when every acceptance assertion passes. After installing a package
+run `npm run build` once, then `bun dist/local-acceptance.js --json`. An acceptance run
+exits 0 only when every assertion passes. After installing a package
 containing this feature, run `bun node_modules/kite-x402-hono/dist/local-acceptance.js --json`.
+
+The local, delivery, and summary runners all accept `--help` to print usage and
+exit successfully without running the simulation.
 
 The runner uses explicit synthetic testnet configuration, a loopback HTTP server
 on an automatically allocated port, and an injected simulated facilitator. It
