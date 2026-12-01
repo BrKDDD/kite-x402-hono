@@ -121,7 +121,13 @@ if (unsupportedArgument) {
     const args = process.argv.slice(2);
     const value = (flag: string) => {
       const at = args.indexOf(flag);
-      return at >= 0 ? args[at + 1] : undefined;
+      if (at < 0) return undefined;
+      if (args.lastIndexOf(flag) !== at)
+        throw new Error("Service probe options must not be repeated.");
+      const result = args[at + 1];
+      if (!result || result.startsWith("--"))
+        throw new Error("Supply a value for each service probe option.");
+      return result;
     };
     const origin = value("--probe-service");
     const expectedNetwork = value("--network");
