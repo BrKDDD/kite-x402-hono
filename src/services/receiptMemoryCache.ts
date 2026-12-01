@@ -1,3 +1,6 @@
+import { performance } from "node:perf_hooks";
+import { tryParseAtomicAmount } from "../amount.js";
+
 export interface CachedReceipt {
   receiptId: string;
   payer: string;
@@ -6,28 +9,53 @@ export interface CachedReceipt {
   timestamp: number;
 }
 
+/**
+ * Monotonic time source in milliseconds. The default is process uptime, which
+ * is unaffected by NTP steps, VM migration, or manual wall-clock changes.
+ * Callers may inject a source for deterministic tests; the cache still clamps
+ * observed values so even an injected clock cannot move time backwards.
+ */
+export type MonotonicClock = () => number;
+
 /** Local LRU storage of caller-verified receipts; not payment verification or durable replay protection. */
 export class ReceiptMemoryCache {
   private cache = new Map<string, { data: CachedReceipt; expiresAt: number }>();
+  private lastObservedMs = 0;
+
   constructor(
     private readonly defaultTtlMs = 300000,
     private readonly maxCapacity = 1000,
+    private readonly clock: MonotonicClock = () => performance.now(),
   ) {
     if (
       !Number.isSafeInteger(defaultTtlMs) ||
       defaultTtlMs < 1 ||
       !Number.isSafeInteger(maxCapacity) ||
-      maxCapacity < 1
+      maxCapacity < 1 ||
+      typeof clock !== "function"
     )
       throw new Error("Invalid cache limits");
+  }
+
+  /**
+   * Read the clock once and clamp it to the largest value this instance has
+   * already seen. An entry that was observed as expired can never become live
+   * again, even if the underlying source rewinds.
+   */
+  private monotonicNow(): number {
+    const observed = this.clock();
+    if (!Number.isFinite(observed) || observed < 0)
+      throw new Error("Invalid monotonic clock");
+    this.lastObservedMs = Math.max(this.lastObservedMs, observed);
+    return this.lastObservedMs;
   }
   public set(
     receiptId: string,
     data: CachedReceipt,
     ttlMs = this.defaultTtlMs,
   ): void {
-    const now = Date.now();
-    // 只读取受支持字段一次；校验和缓存保存必须使用同一份调用方快照。
+    const now = this.monotonicNow();
+    // Validate and store the same field snapshot.
     const copy: CachedReceipt = {
       receiptId: data.receiptId,
       payer: data.payer,
@@ -44,13 +72,8 @@ export class ReceiptMemoryCache {
       copy.timestamp < 0 ||
       !Number.isSafeInteger(ttlMs) ||
       ttlMs < 1 ||
-      !Number.isSafeInteger(now + ttlMs) ||
-      !["bigint", "number", "string"].includes(typeof copy.amount) ||
-      (typeof copy.amount === "number" && !Number.isSafeInteger(copy.amount)) ||
-      (typeof copy.amount === "string" &&
-        (!/^\d+$/.test(copy.amount) || copy.amount.length > 256)) ||
-      BigInt(copy.amount) < 0n ||
-      BigInt(copy.amount) >= 1n << 256n
+      !Number.isFinite(now + ttlMs) ||
+      tryParseAtomicAmount(copy.amount) === null
     )
       throw new Error("Invalid receipt or TTL");
     for (const [key, entry] of this.cache)
@@ -63,7 +86,7 @@ export class ReceiptMemoryCache {
   public get(receiptId: string): CachedReceipt | null {
     const entry = this.cache.get(receiptId);
     if (!entry) return null;
-    if (entry.expiresAt <= Date.now()) {
+    if (entry.expiresAt <= this.monotonicNow()) {
       this.cache.delete(receiptId);
       return null;
     }
