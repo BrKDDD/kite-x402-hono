@@ -44,6 +44,7 @@ export class RpcCircuitBreakerManager {
   }
 
   public getActiveEndpoint(now: number = Date.now()): string {
+    if (!Number.isFinite(now)) throw new Error("Invalid circuit breaker clock");
     for (let i = 0; i < this.endpoints.length; i++) {
       const ep = this.endpoints[i];
       if (!ep) continue;
@@ -78,6 +79,7 @@ export class RpcCircuitBreakerManager {
     const ep = this.endpoints.find((e) => e.url === url);
     if (!ep) return;
 
+    if (!Number.isFinite(now)) throw new Error("Invalid circuit breaker clock");
     ep.failureCount++;
     ep.lastFailureTime = now;
 
