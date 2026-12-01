@@ -21,6 +21,23 @@ describe("PrometheusMetricsExporter", () => {
     expect(text).toContain("x402_avg_latency_milliseconds 200.00");
   });
 
+  it("exposes the duration sum in seconds and counts every observation including zero", () => {
+    const exporter = new PrometheusMetricsExporter();
+    exporter.observeLatency(0);
+    exporter.observeLatency(1250.5);
+    expect(() => exporter.observeLatency(-1)).toThrow();
+    const lines = exporter.toPrometheusString().trimEnd().split("\n");
+    expect(lines).toContain("# TYPE x402_facilitator_duration_seconds summary");
+    expect(lines).toContain("x402_facilitator_duration_seconds_sum 1.2505");
+    expect(lines).toContain("x402_facilitator_duration_seconds_count 2");
+    expect(lines).toContain("x402_avg_latency_milliseconds 625.25");
+
+    exporter.reset();
+    const cleared = exporter.toPrometheusString().trimEnd().split("\n");
+    expect(cleared).toContain("x402_facilitator_duration_seconds_sum 0");
+    expect(cleared).toContain("x402_facilitator_duration_seconds_count 0");
+  });
+
   it("returns structured metrics snapshot", () => {
     const exporter = new PrometheusMetricsExporter();
     exporter.incPaymentSettled(500n, true);
