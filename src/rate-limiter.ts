@@ -261,6 +261,8 @@ export class TokenBucketRateLimiter {
   }
 
   public consume(key: string, now: number = Date.now()): RateLimitDecision {
+    if (!Number.isFinite(now))
+      throw new Error("Invalid rate limiter timestamp");
     this.cleanup(now);
     let state = this.buckets.get(key);
     if (!state) {
