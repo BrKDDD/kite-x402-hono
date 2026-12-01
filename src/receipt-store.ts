@@ -125,15 +125,36 @@ export class ReceiptStore {
    * Saves a settled payment receipt.
    */
   public saveReceipt(receipt: StoredReceipt): void {
+    // Snapshot and validate once before mutating or evicting any existing receipt.
+    const snapshot: StoredReceipt = {
+      txHash: receipt.txHash,
+      requestId: receipt.requestId,
+      payerAddress: receipt.payerAddress,
+      recipientAddress: receipt.recipientAddress,
+      amountAtomic: receipt.amountAtomic,
+      network: receipt.network,
+      timestampMs: receipt.timestampMs,
+    };
+    if (
+      typeof snapshot.txHash !== "string" ||
+      snapshot.txHash.length === 0 ||
+      typeof snapshot.payerAddress !== "string" ||
+      snapshot.payerAddress.length === 0 ||
+      !Number.isFinite(snapshot.timestampMs) ||
+      typeof snapshot.amountAtomic !== "bigint" ||
+      snapshot.amountAtomic < 0n
+    ) {
+      throw new Error("Invalid receipt");
+    }
     this.cleanup();
-    const key = receipt.txHash.toLowerCase();
+    const key = snapshot.txHash.toLowerCase();
     this.remove(key);
     // 保留同交易覆盖语义，但已过期的回执不能占用容量、挤掉其他有效记录。
-    if (Date.now() - receipt.timestampMs >= this.retentionMs) return;
+    if (Date.now() - snapshot.timestampMs >= this.retentionMs) return;
     const saved = {
-      ...receipt,
+      ...snapshot,
       txHash: key,
-      payerAddress: receipt.payerAddress.toLowerCase(),
+      payerAddress: snapshot.payerAddress.toLowerCase(),
     };
     this.receipts.set(key, saved);
     this.pushExpiry(key, saved.timestampMs);
