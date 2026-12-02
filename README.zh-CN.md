@@ -94,6 +94,9 @@ Bun.serve({ port: config.port, fetch: app.fetch });
 
 | `MAINTENANCE_MODE` | `false` | 维护排空开关（`true` 或 `1`）；`/readyz` 与 `/v1/*` 返回 503 与 Retry-After |
 
+使用 `LOG_FORMAT=dev` 时，可设置任意非空的 [`NO_COLOR`](https://no-color.org/) 值
+（例如 `NO_COLOR=1`）去掉访问日志的 ANSI 颜色；JSON 日志不受影响。
+
 除本地开发外，上游和 facilitator 必须使用 HTTPS。示例 `.env` 明确选择 testnet，
 但兼容性默认值仍是 mainnet。本代理不需要钱包私钥。
 

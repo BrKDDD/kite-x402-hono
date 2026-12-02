@@ -107,6 +107,9 @@ injection for tests. Never use a simulated facilitator in a production service.
 | `LOG_FORMAT` | `json` | Access log output format (`json` or `dev`) |
 | `LOG_ENABLED` | `true` | Enable structured request logging (`true` or `false`) |
 
+Set a nonempty [`NO_COLOR`](https://no-color.org/) value (for example, `NO_COLOR=1`)
+to write development access logs without ANSI colors. JSON logs are unchanged.
+
 HTTPS is required for upstream/facilitator URLs except localhost development.
 The example `.env` explicitly selects testnet; the compatibility default remains
 mainnet. This wrapper requires no wallet private key.
