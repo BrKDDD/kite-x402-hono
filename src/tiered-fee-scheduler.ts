@@ -43,6 +43,7 @@ export class TieredFeeScheduler {
   private tiers: FeeTier[];
   private epochTtlMs: number;
   private clientVolumes: Map<string, ClientVolumeRecord> = new Map();
+  private lastObservedNow = Number.NEGATIVE_INFINITY;
 
   constructor(options: TieredFeeSchedulerOptions = {}) {
     this.epochTtlMs = options.epochTtlMs ?? 30 * 24 * 60 * 60 * 1000;
@@ -63,8 +64,20 @@ export class TieredFeeScheduler {
         throw new Error("Invalid fee tier");
     // Sort descending by minCumulativeVolumeAtomic for waterfall evaluation
     this.tiers = unsortedTiers.sort((a, b) =>
-      b.minCumulativeVolumeAtomic > a.minCumulativeVolumeAtomic ? 1 : -1,
+      b.minCumulativeVolumeAtomic > a.minCumulativeVolumeAtomic
+        ? 1
+        : b.minCumulativeVolumeAtomic < a.minCumulativeVolumeAtomic
+          ? -1
+          : 0,
     );
+  }
+
+  private currentNow(): number {
+    const observed = Date.now();
+    if (!Number.isFinite(observed))
+      throw new Error("Invalid fee scheduler clock");
+    this.lastObservedNow = Math.max(this.lastObservedNow, observed);
+    return this.lastObservedNow;
   }
 
   /**
@@ -76,11 +89,11 @@ export class TieredFeeScheduler {
   ): ClientVolumeRecord {
     if (!clientAddress) throw new Error("Missing client");
     const key = clientAddress.toLowerCase();
-    const now = Date.now();
     // JavaScript 调用方也必须满足 bigint 契约，避免把可转换值写入累计账目。
     if (typeof settledAmountAtomic !== "bigint")
       throw new Error("Settled amount must be a bigint");
     if (settledAmountAtomic < 0n) throw new Error("Negative settled amount");
+    const now = this.currentNow();
     for (const [id, r] of this.clientVolumes)
       if (now - r.lastUpdatedMs > this.epochTtlMs)
         this.clientVolumes.delete(id);
@@ -159,10 +172,14 @@ export class TieredFeeScheduler {
   }
 
   private getActiveRecord(key: string): ClientVolumeRecord | undefined {
+    const now = this.currentNow();
     const record = this.clientVolumes.get(key);
-    return record && Date.now() - record.lastUpdatedMs <= this.epochTtlMs
-      ? record
-      : undefined;
+    if (!record) return undefined;
+    if (now - record.lastUpdatedMs > this.epochTtlMs) {
+      this.clientVolumes.delete(key);
+      return undefined;
+    }
+    return record;
   }
 
   /**
