@@ -82,7 +82,10 @@ export class PaymentNonceReplayGuard {
   }
 
   private buildKey(payer: string, nonce: string): string {
-    return `${payer.trim().toLowerCase()}:${nonce.trim().toLowerCase()}`;
+    return JSON.stringify([
+      payer.trim().toLowerCase(),
+      nonce.trim().toLowerCase(),
+    ]);
   }
 
   /**
