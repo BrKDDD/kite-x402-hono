@@ -268,10 +268,12 @@ export class IdempotencyCache {
     const record = this.records.get(key);
     if (!record) return;
     assertLifetime(ttlMs, now);
+    this.reclaimExpired(now);
     const bodyBytes = body.byteLength;
     // Replacing a completed record removes its body from the budget first, which
     // is what the previous accounting did by excluding the current key from the sum.
-    const previous = record.state === "completed" ? record : undefined;
+    const current = this.records.get(key);
+    const previous = current?.state === "completed" ? current : undefined;
     const replacedBytes = previous?.response.body.byteLength ?? 0;
     if (this.cachedBytes - replacedBytes + bodyBytes > this.maxBytes) {
       this.drop(key);
