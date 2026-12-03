@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { TrafficShaper } from "../src/traffic-shaper.js";
 
 test("unsupported long queue deadlines fail before the runtime truncates them", () => {
@@ -92,4 +92,35 @@ test("supported fractional queue milliseconds remain accepted", () => {
         queueTimeoutMs: 0.5,
       }),
   ).not.toThrow();
+});
+
+test("draining skips expired work before the timeout callback fires", async () => {
+  const shaper = new TrafficShaper({
+    maxConcurrency: 1,
+    maxQueueDepth: 2,
+    queueTimeoutMs: 1000,
+  });
+  const gate = Promise.withResolvers<void>();
+  const active = shaper.schedule(() => gate.promise);
+  const runs: string[] = [];
+  const clock = spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const expired = shaper.schedule(async () => runs.push("expired"));
+    clock.mockReturnValue(1);
+    const live = shaper.schedule(async () => runs.push("live"));
+
+    // Advance elapsed time without giving the timer queue a turn.
+    clock.mockReturnValue(1000);
+    gate.resolve();
+    const results = await Promise.allSettled([active, expired, live]);
+    expect(runs).toEqual(["live"]);
+    expect(results[1]).toMatchObject({
+      status: "rejected",
+      reason: new Error("TrafficShaper request queued timeout (1000ms)"),
+    });
+    expect(results[2]?.status).toBe("fulfilled");
+    expect(shaper.stats).toMatchObject({ active: 0, queued: 0 });
+  } finally {
+    clock.mockRestore();
+  }
 });

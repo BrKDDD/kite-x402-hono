@@ -21,9 +21,11 @@ export interface TrafficShaperConfig {
   queueTimeoutMs?: number;
 }
 
+type PendingRequest<T = any> = QueuedRequest<T> & { deadline?: number };
+
 export class TrafficShaper {
   private activeCount: number = 0;
-  private queue: QueuedRequest[] = [];
+  private queue: PendingRequest[] = [];
   private readonly config: Required<TrafficShaperConfig>;
 
   constructor(config: TrafficShaperConfig) {
@@ -77,7 +79,7 @@ export class TrafficShaper {
     }
 
     return new Promise<T>((resolve, reject) => {
-      const item: QueuedRequest<T> = {
+      const item: PendingRequest<T> = {
         id: Math.random().toString(36).substring(2, 9),
         priority: prio,
         timestamp: Date.now(),
@@ -95,19 +97,22 @@ export class TrafficShaper {
       }
 
       if (this.config.queueTimeoutMs > 0) {
+        item.deadline = performance.now() + this.config.queueTimeoutMs;
         item.timer = setTimeout(() => {
           const idx = this.queue.indexOf(item);
           if (idx !== -1) {
             this.queue.splice(idx, 1);
-            reject(
-              new Error(
-                `TrafficShaper request queued timeout (${this.config.queueTimeoutMs}ms)`,
-              ),
-            );
+            reject(this.queueTimeoutError());
           }
         }, this.config.queueTimeoutMs);
       }
     });
+  }
+
+  private queueTimeoutError() {
+    return new Error(
+      `TrafficShaper request queued timeout (${this.config.queueTimeoutMs}ms)`,
+    );
   }
 
   private async processNext() {
@@ -119,6 +124,14 @@ export class TrafficShaper {
       const nextItem = this.queue.shift();
       if (!nextItem) return;
       clearTimeout(nextItem.timer);
+      // A promise continuation can free a slot before an overdue timer fires.
+      if (
+        nextItem.deadline !== undefined &&
+        performance.now() >= nextItem.deadline
+      ) {
+        nextItem.reject(this.queueTimeoutError());
+        continue;
+      }
 
       this.activeCount++;
       try {
