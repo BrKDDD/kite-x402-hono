@@ -59,6 +59,9 @@ bunx kite-x402-hono
 
 公开版本及安装信息：[kite-x402-hono](https://www.npmjs.com/package/kite-x402-hono)。
 
+支持 `--version` 的版本可通过 `bunx kite-x402-hono --version` 查看安装包的版本号，
+无需启动代理。
+
 也可以作为库使用：
 
 ```ts
