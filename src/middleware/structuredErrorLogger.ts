@@ -20,16 +20,15 @@ export function structuredErrorLogger(
     // Arbitrary error.status/code/message values are never public response data.
     const timestamp = new Date().toISOString();
     try {
-      sink(
-        JSON.stringify({
-          level: "error",
-          timestamp,
-          requestId,
-          status: 500,
-          error: "internal_error",
-          ...(options.includeStack && { stack: err.stack }),
-        }),
-      );
+      const line = JSON.stringify({
+        level: "error",
+        timestamp,
+        requestId,
+        status: 500,
+        error: "internal_error",
+        ...(options.includeStack && { stack: err.stack }),
+      });
+      void Promise.resolve(sink(line)).catch(() => {});
     } catch {
       // A broken logging sink must not prevent the error response.
     }
