@@ -136,3 +136,15 @@ test("the reason and verdict use the same observed check result", () => {
   });
   expect(reads).toBe(1);
 });
+
+test("a received delivery report cannot pass with recorded cleanup failures", async () => {
+  const [local, delivery] = await fixtures();
+  for (const cleanupFailures of [["unpaid"], null, "unpaid"]) {
+    const report = summarizeAcceptance(local, { ...delivery, cleanupFailures });
+    expect(report.checks.every((check) => check.ok)).toBe(true);
+    expect(report.suites).toEqual({ diagnostics: true, delivery: false });
+    expect(report.ok).toBe(false);
+  }
+  const { cleanupFailures: _cleanupFailures, ...olderDelivery } = delivery;
+  expect(summarizeAcceptance(local, olderDelivery).ok).toBe(true);
+});
