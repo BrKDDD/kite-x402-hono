@@ -49,16 +49,17 @@ export class ReadinessProbe {
   }
 
   addTarget(target: ProbeTarget): this {
-    if (
-      !Number.isFinite(target.timeoutMs ?? this.defaultTimeoutMs) ||
-      (target.timeoutMs ?? this.defaultTimeoutMs) <= 0
-    )
+    const snapshot = { ...target };
+    const timeout = snapshot.timeoutMs ?? this.defaultTimeoutMs;
+    if (!Number.isFinite(timeout) || timeout <= 0)
       throw new Error("Invalid target timeout");
+    if (this.targets.some((existing) => existing.name === snapshot.name))
+      throw new Error("Duplicate readiness target name");
     this.lastSnapshot = null;
     // 新调用不能复用旧目标集的在途探测；旧调用仍可完成自己的快照。
     this.targetRevision++;
     this.inFlight = undefined;
-    this.targets.push({ ...target });
+    this.targets.push(snapshot);
     return this;
   }
 
