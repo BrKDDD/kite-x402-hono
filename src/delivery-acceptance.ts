@@ -186,46 +186,55 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
         ) {
           const before = [...events];
           recovered = true;
-          const retry = await request(paidHeaders);
-          const retryBody = await retry.text();
-          const statuses = [status, retry.status];
-          let retryOk: boolean;
-          if (name === "settlement_refused") {
-            retryOk =
-              retry.status === 402 &&
-              !retryBody.includes("synthetic-protected-content") &&
-              !retry.headers.has("idempotent-replayed") &&
-              JSON.stringify(events) === JSON.stringify(before);
-          } else {
+          const statuses = [status];
+          const checkRetry = async () => {
+            const retry = await request(paidHeaders);
+            statuses.push(retry.status);
+            const retryBody = await retry.text();
+            if (name === "settlement_refused") {
+              return (
+                retry.status === 402 &&
+                !retryBody.includes("synthetic-protected-content") &&
+                !retry.headers.has("idempotent-replayed") &&
+                JSON.stringify(events) === JSON.stringify(before)
+              );
+            }
+
             const receipt = retry.headers.get("payment-response");
-            retryOk =
+            const delivered =
               retry.status === 200 &&
               retryBody ===
                 JSON.stringify({ result: "synthetic-protected-content" }) &&
               !!receipt;
             if (name === "success") {
-              retryOk &&=
+              return (
+                delivered &&
                 retry.headers.get("idempotent-replayed") === "true" &&
                 receipt === response.headers.get("payment-response") &&
-                JSON.stringify(events) === JSON.stringify(before);
-            } else {
-              retryOk &&=
-                !retry.headers.has("idempotent-replayed") &&
-                JSON.stringify(events) ===
-                  JSON.stringify([...before, "verify", "upstream", "settle"]);
-              const afterRecovery = [...events];
-              const replay = await request(paidHeaders);
-              statuses.push(replay.status);
-              retryOk &&=
-                replay.status === 200 &&
-                replay.headers.get("idempotent-replayed") === "true" &&
-                replay.headers.get("payment-response") === receipt;
-              const replayBody = await replay.text();
-              retryOk &&=
-                replayBody === retryBody &&
-                JSON.stringify(events) === JSON.stringify(afterRecovery);
+                JSON.stringify(events) === JSON.stringify(before)
+              );
             }
-          }
+
+            const recoveredUpstream =
+              delivered &&
+              !retry.headers.has("idempotent-replayed") &&
+              JSON.stringify(events) ===
+                JSON.stringify([...before, "verify", "upstream", "settle"]);
+            const afterRecovery = [...events];
+            const replay = await request(paidHeaders);
+            statuses.push(replay.status);
+            const replayBody = await replay.text();
+            return (
+              recoveredUpstream &&
+              replay.status === 200 &&
+              replay.headers.get("idempotent-replayed") === "true" &&
+              replay.headers.get("payment-response") === receipt &&
+              replayBody === retryBody &&
+              JSON.stringify(events) === JSON.stringify(afterRecovery)
+            );
+          };
+          // Retain observed statuses and events without exposing transport errors.
+          const retryOk = await checkRetry().catch(() => false);
           retries.push({
             name:
               name === "success"
