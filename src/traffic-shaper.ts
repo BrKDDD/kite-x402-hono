@@ -32,6 +32,7 @@ export class TrafficShaper {
       config.maxConcurrency < 1 ||
       !Number.isSafeInteger(config.maxQueueDepth) ||
       config.maxQueueDepth < 0 ||
+      !Number.isFinite(config.defaultPriority ?? 10) ||
       !Number.isFinite(config.queueTimeoutMs ?? 30000) ||
       (config.queueTimeoutMs ?? 30000) < 0 ||
       (config.queueTimeoutMs ?? 30000) > 2147483647
@@ -59,6 +60,7 @@ export class TrafficShaper {
     priority?: number,
   ): Promise<T> {
     const prio = priority ?? this.config.defaultPriority;
+    if (!Number.isFinite(prio)) throw new Error("Invalid priority");
 
     if (this.activeCount < this.config.maxConcurrency) {
       this.activeCount++;
