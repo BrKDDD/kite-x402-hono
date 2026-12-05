@@ -377,6 +377,14 @@ Review and integration contracts for PRs #52–#61: [November review](docs/pr-re
 
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
 
+### Optional edge limiter concurrency
+
+`EdgeRateThrottler` retains a per-client window high-water mark after a valid backend counter response. Overlapping calls additionally share their greatest observed window until the entire group settles. A clock rollback while an increment is still unresolved therefore uses the same active window key, rather than opening an earlier key with fresh quota. Different clients remain independent.
+
+The temporary state is released when the last overlapping call settles, including backend errors and invalid counters. Failed new clients still release their capacity reservations; existing committed clients are never evicted to admit another identity. Admission, counter validation and remaining-quota calculations otherwise retain their behavior. The backend must still provide atomic increments and correct counter retention. These are local-instance window-selection guarantees, not proof of cross-worker clock agreement or a replacement for a shared backend policy. This optional helper is not installed by `createApp()` automatically.
+
+Run `bun test tests/edge-pending-window.test.ts` for six deterministic regressions. They use an injected clock and an in-memory backend that atomically increments before deferring responses, covering first/tracked clients, overlapping windows, out-of-order completion, client isolation and failure cleanup. No real clock mutation, HTTP, wallet, signing or RPC is used.
+
 ### Optional structured error handler
 
 ```ts
