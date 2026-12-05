@@ -33,13 +33,23 @@ export class AuditTraceEmitter {
       ...event,
       timestamp: new Date().toISOString(),
     };
+    if (
+      typeof fullEvent.traceId !== "string" ||
+      fullEvent.traceId.trim().length === 0
+    ) {
+      throw new Error("Invalid traceId");
+    }
+    if (!Number.isFinite(fullEvent.latencyMs) || fullEvent.latencyMs < 0) {
+      throw new Error("Invalid trace latency");
+    }
 
-    this.traces.push(structuredClone(fullEvent));
+    const stored = structuredClone(fullEvent);
+    this.traces.push(stored);
     if (this.traces.length > this.maxTraces) {
       this.traces.shift();
     }
 
-    return fullEvent;
+    return structuredClone(stored);
   }
 
   public getTraces(): readonly AuditEventTrace[] {
