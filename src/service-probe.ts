@@ -1,4 +1,4 @@
-import { resolveNetwork, type KiteNetwork } from "./networks.js";
+import { parsePrice, resolveNetwork, type KiteNetwork } from "./networks.js";
 import { readLimited } from "./proxy.js";
 
 export interface ServiceProbeOptions {
@@ -94,6 +94,19 @@ function validate(
     /^0x0{40}$/i.test(body.pricing.payTo)
   )
     return "invalid_response";
+  // 已提供的美元字段必须与同一网络的原子金额一致；省略该可选字段仍兼容旧响应。
+  if ("usd" in body.pricing) {
+    if (typeof body.pricing.usd !== "string") return "invalid_response";
+    try {
+      if (
+        BigInt(parsePrice(body.pricing.usd, chain).amount) !==
+        BigInt(body.pricing.atomicAmount)
+      )
+        return "invalid_response";
+    } catch {
+      return "invalid_response";
+    }
+  }
   return "ok";
 }
 
