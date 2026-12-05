@@ -596,3 +596,13 @@ do not echo the path or body. These options are only valid in challenge mode.
 POST really sends the body to the target: use only operator-controlled endpoints,
 which may have side effects if payment protection is misconfigured. No signature,
 retry or payment is performed. This feature is Unreleased until separately published.
+
+### Settlement notifications (library)
+
+`SettlementBus.emitSettlement(event)` accepts the declared `payer`, `amount` and
+`txHash` fields through normal JavaScript property lookup, including prototype
+getters and nonenumerable own properties. It snapshots each field once, validates
+and emits the same frozen copy, preserving existing enumerable extra fields.
+An invalid own value still shadows an inherited value and is rejected. This is
+a synchronous in-process notification utility: listener errors propagate, and
+receiving an event does not authenticate a payment or prove chain settlement.
