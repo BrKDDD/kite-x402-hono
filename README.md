@@ -70,6 +70,9 @@ bunx kite-x402-hono --help
 bunx kite-x402-hono
 ```
 
+Versions that support `--version` can report their installed package version
+without starting the gateway: `bunx kite-x402-hono --version`.
+
 Library API:
 
 ```ts
