@@ -222,6 +222,13 @@ an exactly-once guarantee. Keep upstream idempotency and reconcile uncertain
 charges before retrying. This changes the earlier behavior that allowed a user
 key without the original payment credential to retrieve a cached result.
 
+Run `bun test tests/idempotency-model.test.ts` for deterministic public-API
+state-machine coverage. Nine seeded traces execute 18,432 actions against an
+independent scan-based model, comparing expiry, admission, completion ordering,
+fingerprints, byte budgets and caller-owned response data. The test uses explicit
+per-call timestamps, without sleeps or global clock changes. It does not model
+concurrent HTTP delivery or establish an exactly-once payment guarantee.
+
 ### Concurrency admission (added in 0.2.0)
 
 `MAX_CONCURRENT_REQUESTS` defaults to 64 and accepts integers from 1 to 10000.
