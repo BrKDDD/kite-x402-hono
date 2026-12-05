@@ -75,6 +75,10 @@ export class SettlementReconciler {
         : { errorReason: receipt.errorReason }),
     };
 
+    // 成功标志必须明确为布尔值，避免真假值统计与严格布尔查询产生不同分类。
+    if (typeof snapshot.success !== "boolean")
+      throw new Error("Invalid settlement success flag");
+
     if (!snapshot.txHash) {
       throw new Error("Missing transaction hash in settlement receipt");
     }

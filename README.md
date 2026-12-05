@@ -395,6 +395,12 @@ Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a U
 
 `ReceiptMemoryCache` stores caller-verified receipts with TTL (milliseconds) and LRU eviction. Both `get` and `has` refresh recency. Inputs/outputs are copied; atomic amounts accept bigint, decimal integer strings, or safe integers (uint256 range). This local cache does not verify payments, provide durable replay protection, or separate chains/assets: callers must scope instances and receipt IDs appropriately. Use the existing `ReceiptStore`/`SettlementReconciler` for indexed receipt queries and reconciliation.
 
+`SettlementReconciler.record()` requires a literal boolean `success` value; strings,
+numbers and objects are rejected before network binding, deduplication or capacity
+eviction. Valid failed receipts keep their permissive amount representation for
+telemetry, and only successful amounts enter the total. These caller-supplied
+records remain in-memory bookkeeping, not independent proof of chain settlement.
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
 
 ### Offline configuration preflight
