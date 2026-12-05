@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
 
+import { tryParseAtomicAmount } from "../amount.js";
+
 export interface SettlementEvent {
   payer: string;
   /** Atomic units; use bigint/string for values above Number.MAX_SAFE_INTEGER. */
@@ -17,11 +19,10 @@ export class SettlementBus extends EventEmitter {
       !snapshot.payer ||
       typeof snapshot.txHash !== "string" ||
       !snapshot.txHash ||
-      !["bigint", "number", "string"].includes(typeof snapshot.amount) ||
-      (typeof snapshot.amount === "number" &&
-        !Number.isSafeInteger(snapshot.amount)) ||
-      (typeof snapshot.amount === "string" && !/^\d+$/.test(snapshot.amount)) ||
-      BigInt(snapshot.amount) < 0n
+      // Use the package-wide atomic amount definition. A local rule drifting
+      // from tryParseAtomicAmount lets an amount through the bus that the
+      // reconciler or receipt cache then rejects downstream.
+      tryParseAtomicAmount(snapshot.amount) === null
     )
       throw new Error("Invalid settlement event");
     return this.emit("settlement", Object.freeze(snapshot));
