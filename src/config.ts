@@ -123,7 +123,8 @@ export function loadConfig(
     );
   }
   const authValue = get("UPSTREAM_AUTH_VALUE");
-  if (/[\r\n\0]/.test(authValue))
+  // Headers.set expects a ByteString. Reject non-encodable values at startup.
+  if (/[\r\n\0\u0100-\uffff]/.test(authValue))
     throw new Error("UPSTREAM_AUTH_VALUE contains invalid characters");
   return {
     payTo,

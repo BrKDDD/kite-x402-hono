@@ -32,7 +32,7 @@ const checks: Record<string, string> = {
   UPSTREAM_AUTH_HEADER:
     "Use a valid non-reserved application authentication header name.",
   UPSTREAM_AUTH_VALUE:
-    "Remove embedded CR, LF or NUL characters from the credential.",
+    "Use a Latin-1 HTTP header value without CR, LF or NUL characters.",
   PORT: "Use an integer from 1 to 65535.",
   UPSTREAM_TIMEOUT_MS: "Use an integer from 1 to 120000 milliseconds.",
   MAX_BODY_BYTES: "Use an integer from 1 to 16777216 bytes.",
