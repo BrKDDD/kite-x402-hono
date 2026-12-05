@@ -35,8 +35,9 @@ export function adaptiveRateLimiter(
       return c.json({ error: "Too Many Requests" }, 429);
     }
     await next();
-    c.res.headers.set("X-RateLimit-Limit", String(maxRequests));
-    c.res.headers.set("X-RateLimit-Remaining", String(result.remaining));
+    // fetch/redirect 的响应头可能只读；由 Hono 复制响应后写入本次配额。
+    c.header("X-RateLimit-Limit", String(maxRequests));
+    c.header("X-RateLimit-Remaining", String(result.remaining));
   };
 }
 export default adaptiveRateLimiter;

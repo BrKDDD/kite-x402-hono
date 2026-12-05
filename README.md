@@ -377,6 +377,12 @@ Review and integration contracts for PRs #52–#61: [November review](docs/pr-re
 
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
 
+### Optional rate limiter response compatibility
+
+Both `adaptiveRateLimiter()` and `createRateLimiterMiddleware()` preserve downstream responses with read-only headers, including Node's native `fetch()` and `Response.redirect()` results. They apply the current request's rate-limit headers through Hono after the handler returns, preserving its status, body and unrelated headers. Exhausted clients still receive `429` before the handler runs; quota, identity extraction and refill policies are unchanged.
+
+Run `bun test tests/rate-limiter-immutable.test.ts` for portable read-only-header and quota regressions. After `npm run build`, run `node --test tests/rate-limiter-immutable-node.mjs` on Node.js 22 to exercise native immutable-header guards. Those tests construct redirects without following them and fetch only from temporary loopback servers. They do not perform a real payment or contact an RPC endpoint.
+
 ### Optional structured error handler
 
 ```ts
