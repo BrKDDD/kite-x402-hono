@@ -50,12 +50,10 @@ export function formatLogEntry(
     return JSON.stringify(entry);
   }
 
-  const statusStr =
-    entry.status >= 500
-      ? `\x1b[31m${entry.status}\x1b[0m`
-      : entry.status >= 400
-        ? `\x1b[33m${entry.status}\x1b[0m`
-        : `\x1b[32m${entry.status}\x1b[0m`;
+  const color = entry.status >= 500 ? 31 : entry.status >= 400 ? 33 : 32;
+  const statusStr = process.env.NO_COLOR
+    ? String(entry.status)
+    : `\x1b[${color}m${entry.status}\x1b[0m`;
 
   const clean = (value: string) =>
     Array.from(value, (ch) => {

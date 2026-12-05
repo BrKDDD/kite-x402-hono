@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import {
   createAccessLogger,
   extractClientIp,
@@ -42,6 +43,35 @@ describe("Access Logger Unit Tests", () => {
     const devStr = formatLogEntry(entry, "dev");
     expect(devStr).toContain("GET /v1/echo");
     expect(devStr).toContain("14.52ms");
+  });
+
+  test("nonempty NO_COLOR suppresses dev status colors without changing JSON logs", () => {
+    const logger = fileURLToPath(new URL("../src/logger.ts", import.meta.url));
+    const script = `
+      import { formatLogEntry } from ${JSON.stringify(logger)};
+      const entry = {
+        timestamp: "2026-10-19T12:00:00.000Z", requestId: "req-12345",
+        method: "GET", path: "/status", status: 503, durationMs: 14.52,
+        clientIp: null, contentLength: null, userAgent: null,
+      };
+      console.log(formatLogEntry(entry, "dev"));
+      console.log(formatLogEntry(entry, "json"));
+    `;
+    const run = (noColor: string) => {
+      const child = Bun.spawnSync(
+        [process.execPath, "--no-env-file", "-e", script],
+        { env: { ...process.env, NO_COLOR: noColor }, timeout: 2000 },
+      );
+      expect(child.exitCode).toBe(0);
+      return child.stdout.toString().trimEnd().split("\n");
+    };
+    const [colored, json] = run("");
+    const [plain, plainJson] = run("0");
+    expect(colored).toContain("\x1b[31m503\x1b[0m");
+    expect(plain).toBe(
+      "[2026-10-19T12:00:00.000Z] 503 GET /status - 14.52ms [req-12345]",
+    );
+    expect(plainJson).toBe(json);
   });
 });
 
