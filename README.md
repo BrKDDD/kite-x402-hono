@@ -373,6 +373,16 @@ Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct 
 
 The next release includes optional library components and security corrections described in [the PR review report](docs/pr-review-2026-11-04.md). Utilities require explicit integration; adding a helper does not automatically enable dynamic prices, cached payment authorization, webhooks, sessions, distributed limiting or response compression. Forwarded client IP headers are disabled by default; configure trusted proxies explicitly when deploying behind an ingress.
 
+The optional `WebhookDispatcher` derives event ID/type headers from the exact
+serialized envelope covered by its HMAC. It rejects malformed routing metadata
+and event IDs that HTTP headers would alter or reject, before signing or delivery.
+Custom serializers and mutable getters therefore cannot make routing headers
+describe a different event from the signed body. The original body bytes, HMAC
+algorithm, timeout validation and response cleanup policy are preserved. Receivers
+must still authenticate the body before using its fields; notification failure
+does not prove settlement failure or authorize another payment. This utility does
+not add retries or install webhooks on the default proxy.
+
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
