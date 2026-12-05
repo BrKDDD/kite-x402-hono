@@ -61,28 +61,42 @@ export class SettlementReconciler {
   }
 
   record(receipt: SettlementReceipt): void {
-    if (!receipt.txHash) {
+    // Snapshot once so stateful getters cannot change network or amount after validation.
+    const snapshot: SettlementReceipt = {
+      txHash: receipt.txHash,
+      payer: receipt.payer,
+      payTo: receipt.payTo,
+      amount: receipt.amount,
+      network: receipt.network,
+      timestamp: receipt.timestamp,
+      success: receipt.success,
+      ...(receipt.errorReason === undefined
+        ? {}
+        : { errorReason: receipt.errorReason }),
+    };
+
+    if (!snapshot.txHash) {
       throw new Error("Missing transaction hash in settlement receipt");
     }
 
-    if (!receipt.network || receipt.network.trim() !== receipt.network)
+    if (!snapshot.network || snapshot.network.trim() !== snapshot.network)
       throw new Error("Invalid settlement network");
-    if (this.network !== undefined && receipt.network !== this.network)
+    if (this.network !== undefined && snapshot.network !== this.network)
       throw new Error("Settlement network does not match this reconciler");
 
     // Reject an unrepresentable amount on a successful settlement before the
     // duplicate check, and parse once here so aggregation never interprets it
     // again. Failed settlements keep their previous permissive behaviour: their
     // amount is telemetry only and never reaches the total.
-    const parsedAmount = tryParseAtomicAmount(receipt.amount);
-    if (receipt.success && parsedAmount === null)
+    const parsedAmount = tryParseAtomicAmount(snapshot.amount);
+    if (snapshot.success && parsedAmount === null)
       throw new Error("Invalid settlement amount");
     const amountAtomic = parsedAmount ?? 0n;
 
-    const txKey = receipt.txHash.toLowerCase();
-    const payerKey = receipt.payer.toLowerCase();
+    const txKey = snapshot.txHash.toLowerCase();
+    const payerKey = snapshot.payer.toLowerCase();
     if (this.receiptsByTx.has(txKey)) return;
-    const stored: StoredSettlementReceipt = { ...receipt, amountAtomic };
+    const stored: StoredSettlementReceipt = { ...snapshot, amountAtomic };
 
     // Capacity eviction (FIFO)
     if (this.orderedTxHashes.length >= this.maxCapacity) {
@@ -139,7 +153,9 @@ export class SettlementReconciler {
       matches = matches.filter((r) => r.success === filter.success);
     }
 
-    if (filter.limit !== undefined && filter.limit > 0) {
+    if (filter.limit !== undefined) {
+      if (!Number.isSafeInteger(filter.limit) || filter.limit < 0)
+        throw new Error("Invalid query limit");
       matches = matches.slice(0, filter.limit);
     }
 
