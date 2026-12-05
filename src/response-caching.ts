@@ -32,6 +32,7 @@ export class ResponseCacheStore {
   private readonly defaultTtlMs: number;
   private readonly maxEntries: number;
   private cachedBytes = 0;
+  private lastObservedMs = Number.NEGATIVE_INFINITY;
   private expiries: ExpiryEntry[] = [];
   private expiryIndex = new Map<string, number>();
 
@@ -57,10 +58,11 @@ export class ResponseCacheStore {
   }
 
   public get(key: string): CachedResponseEntry | null {
+    const now = this.observeTime();
     const entry = this.cache.get(key);
     if (!entry) return null;
 
-    if (Date.now() > entry.expiresAt) {
+    if (now > entry.expiresAt) {
       this.drop(key);
       return null;
     }
@@ -79,7 +81,7 @@ export class ResponseCacheStore {
       throw new Error("Cached response exceeds 1 MiB");
     const ttlMs =
       ttlSeconds === undefined ? this.defaultTtlMs : ttlSeconds * 1000;
-    const now = Date.now();
+    const now = this.observeTime();
     if (!Number.isFinite(ttlMs) || ttlMs <= 0 || !Number.isFinite(now + ttlMs))
       throw new Error("Invalid cache TTL");
 
@@ -174,6 +176,14 @@ export class ResponseCacheStore {
     this.cachedBytes = 0;
     this.expiries = [];
     this.expiryIndex.clear();
+  }
+
+  private observeTime(): number {
+    const now = Date.now();
+    if (!Number.isFinite(now)) throw new Error("Invalid cache time");
+    // 命中、未命中和写入共享已观察时间，回拨不能恢复旧响应或提前结束新TTL。
+    this.lastObservedMs = Math.max(this.lastObservedMs, now);
+    return this.lastObservedMs;
   }
 
   private deleteFromCache(key: string): void {
