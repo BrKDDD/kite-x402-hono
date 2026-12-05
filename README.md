@@ -596,3 +596,13 @@ do not echo the path or body. These options are only valid in challenge mode.
 POST really sends the body to the target: use only operator-controlled endpoints,
 which may have side effects if payment protection is misconfigured. No signature,
 retry or payment is performed. This feature is Unreleased until separately published.
+
+### CLI rejection test isolation
+
+The twelve invalid challenge argument variants run as individually named tests,
+each retaining Bun's default test deadline and the existing four-second child
+process limit. This avoids charging twelve sequential Windows process startups
+to one five-second test budget. Each variant keeps its own localhost request
+counter, cleanup and error/privacy assertions. This changes test organization,
+not CLI behavior or the number of argument scenarios; the former aggregate test
+becomes twelve test results, rather than eleven new behavior cases.
