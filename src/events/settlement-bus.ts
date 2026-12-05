@@ -14,6 +14,10 @@ export class SettlementBus extends EventEmitter {
   public emitSettlement(event: SettlementEvent): boolean {
     // 使用同一份快照校验和通知，避免 getter 重读或隐式数值转换改变事件含义。
     const snapshot = { ...event };
+    // 展开仅复制自有可枚举字段；补齐接口字段，且不重读已捕获的 getter 或丢掉额外字段。
+    if (!Object.hasOwn(snapshot, "payer")) snapshot.payer = event.payer;
+    if (!Object.hasOwn(snapshot, "amount")) snapshot.amount = event.amount;
+    if (!Object.hasOwn(snapshot, "txHash")) snapshot.txHash = event.txHash;
     if (
       typeof snapshot.payer !== "string" ||
       !snapshot.payer ||
