@@ -36,6 +36,11 @@ export interface AppOptions {
   logSink?: ((line: string) => void) | undefined;
 }
 
+function sampleMemory() {
+  const { rss, heapUsed, heapTotal } = process.memoryUsage();
+  return { rss, heap_used: heapUsed, heap_total: heapTotal };
+}
+
 export function createApp(
   config: Config = loadConfig(),
   options: AppOptions = {},
@@ -328,11 +333,7 @@ export function createApp(
         status_counts: statusCounts,
         network: config.chain.network,
         asset: config.chain.symbol,
-        memory: {
-          rss: process.memoryUsage().rss,
-          heap_used: process.memoryUsage().heapUsed,
-          heap_total: process.memoryUsage().heapTotal,
-        },
+        memory: sampleMemory(),
       },
       200,
       { "cache-control": "no-store" },
