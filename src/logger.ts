@@ -108,7 +108,7 @@ export function createAccessLogger(
         userAgent: c.req.header("user-agent") ?? null,
       };
 
-      sink(formatLogEntry(entry, format));
+      void Promise.resolve(sink(formatLogEntry(entry, format))).catch(() => {});
     } catch {
       // Logging should never throw or disrupt response delivery
     }
