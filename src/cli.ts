@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 const args = process.argv.slice(2);
-const switches = new Set(["--help", "--check-config", "--json"]);
+const switches = new Set(["--help", "--version", "--check-config", "--json"]);
 const valueOptions = new Set([
   "--probe-service",
   "--check-challenge",
@@ -38,9 +38,28 @@ if (unsupportedArgument) {
     console.log(JSON.stringify({ ok: false, error }));
   else console.error(error);
   process.exitCode = 1;
+} else if (args.includes("--version")) {
+  try {
+    if (args.length !== 1) throw new Error("Use --version on its own.");
+    const { version } = await Bun.file(
+      new URL("../package.json", import.meta.url),
+    ).json();
+    if (typeof version !== "string" || !version)
+      throw new Error("Package version is unavailable.");
+    console.log(version);
+  } catch {
+    const error =
+      args.length === 1
+        ? "Package version is unavailable."
+        : "Use --version on its own.";
+    if (args.includes("--json"))
+      console.log(JSON.stringify({ ok: false, error }));
+    else console.error(error);
+    process.exitCode = 1;
+  }
 } else if (process.argv.includes("--help")) {
   console.log(
-    "Usage: kite-x402-hono [--check-config [--json]]\n--check-config: validate configuration offline without starting the server\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS\nSee README.md for configuration and examples.",
+    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS\nSee README.md for configuration and examples.",
   );
 } else if (
   !hasChallenge &&
@@ -121,7 +140,13 @@ if (unsupportedArgument) {
     const args = process.argv.slice(2);
     const value = (flag: string) => {
       const at = args.indexOf(flag);
-      return at >= 0 ? args[at + 1] : undefined;
+      if (at < 0) return undefined;
+      if (args.lastIndexOf(flag) !== at)
+        throw new Error("Service probe options must not be repeated.");
+      const result = args[at + 1];
+      if (!result || result.startsWith("--"))
+        throw new Error("Supply a value for each service probe option.");
+      return result;
     };
     const origin = value("--probe-service");
     const expectedNetwork = value("--network");

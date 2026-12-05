@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,6 +72,22 @@ test("help does not load the server module", async () => {
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("Usage: kite-x402-hono");
   expect(result.stderr).toBe("");
+});
+test("version reads the manifest next to the executable without loading the server", async () => {
+  const packageDir = join(fixture, "package");
+  const dist = join(packageDir, "dist");
+  mkdirSync(dist, { recursive: true });
+  const cli = join(dist, "cli.ts");
+  copyFileSync(join(fixture, "cli.ts"), cli);
+  writeFileSync(join(packageDir, "package.json"), '{"version":"1.2.3"}');
+  const result = await run(["--version"], cli);
+  expect(result).toEqual({ stdout: "1.2.3\n", stderr: "", code: 0 });
+  const conflict = await run(["--version", "--check-config"], cli);
+  expect(conflict).toEqual({
+    stdout: "",
+    stderr: "Use --version on its own.\n",
+    code: 1,
+  });
 });
 test("offline preflight does not load the server module", async () => {
   const result = await run(["--check-config", "--json"]);

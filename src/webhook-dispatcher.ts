@@ -32,12 +32,17 @@ export class WebhookDispatcher {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       // 通知准备失败也走结构化结果；通知失败不能作为重试链上付款的依据。
+      const timeoutMs = endpoint.timeoutMs ?? 5000;
+      if (
+        !Number.isSafeInteger(timeoutMs) ||
+        timeoutMs < 1 ||
+        timeoutMs > 2_147_483_647
+      ) {
+        throw new Error("Invalid webhook timeout");
+      }
       const serialized = JSON.stringify(event);
       const signature = this.signPayload(serialized, endpoint.secret);
-      timeout = setTimeout(
-        () => controller.abort(),
-        endpoint.timeoutMs ?? 5000,
-      );
+      timeout = setTimeout(() => controller.abort(), timeoutMs);
       const resp = await fetchFn(endpoint.url, {
         method: "POST",
         redirect: "error",
@@ -51,7 +56,11 @@ export class WebhookDispatcher {
         signal: controller.signal,
       });
 
-      void resp.body?.cancel().catch(() => {});
+      try {
+        void resp.body?.cancel().catch(() => {});
+      } catch {
+        /* best effort */
+      }
       return {
         success: resp.ok,
         status: resp.status,

@@ -14,11 +14,12 @@ export function adaptiveRateLimiter(
 ): MiddlewareHandler {
   if (typeof options?.keyGenerator !== "function")
     throw new Error("A trusted keyGenerator is required");
+  const keyGenerator = options.keyGenerator;
   const windowMs = options.windowMs ?? 60000;
   const maxRequests = options.maxRequests ?? 120;
   const limiter = new SlidingWindowLimiter(windowMs, maxRequests);
   return async (c, next) => {
-    const key = options.keyGenerator(c);
+    const key = keyGenerator(c);
     if (typeof key !== "string" || !key || key.length > 512)
       return c.json({ error: "Missing trusted client identity" }, 503);
     const result = limiter.check(key);
@@ -30,9 +31,12 @@ export function adaptiveRateLimiter(
         "X-RateLimit-Reset",
         String(Math.ceil(Date.now() / 1000) + result.resetSeconds),
       );
+      c.header("Cache-Control", "no-store");
       return c.json({ error: "Too Many Requests" }, 429);
     }
     await next();
+    c.res.headers.set("X-RateLimit-Limit", String(maxRequests));
+    c.res.headers.set("X-RateLimit-Remaining", String(result.remaining));
   };
 }
 export default adaptiveRateLimiter;

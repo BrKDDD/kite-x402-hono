@@ -5,7 +5,18 @@ export function shouldCompress(
   mimeType = "application/json",
 ): boolean {
   if (contentLength < 1024) return false;
-  return /json|text|javascript/.test(mimeType);
+  const [value = ""] = mimeType.split(";", 1);
+  const mediaType = value.trim().toLowerCase();
+  return (
+    mediaType.startsWith("text/") ||
+    mediaType.endsWith("+json") ||
+    mediaType === "application/json" ||
+    mediaType === "application/json-seq" ||
+    mediaType === "application/ndjson" ||
+    mediaType === "application/x-ndjson" ||
+    mediaType === "application/javascript" ||
+    mediaType === "application/x-javascript"
+  );
 }
 
 export function compressGzip(buffer: Buffer): Promise<Buffer> {

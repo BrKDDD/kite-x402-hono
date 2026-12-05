@@ -70,6 +70,9 @@ bunx kite-x402-hono --help
 bunx kite-x402-hono
 ```
 
+Versions that support `--version` can report their installed package version
+without starting the gateway: `bunx kite-x402-hono --version`.
+
 Library API:
 
 ```ts
@@ -106,6 +109,9 @@ injection for tests. Never use a simulated facilitator in a production service.
 | `MAINTENANCE_MODE` | `false` | Drain switch (`true` or `1`); `/readyz` & `/v1/*` return 503 with Retry-After |
 | `LOG_FORMAT` | `json` | Access log output format (`json` or `dev`) |
 | `LOG_ENABLED` | `true` | Enable structured request logging (`true` or `false`) |
+
+Set a nonempty [`NO_COLOR`](https://no-color.org/) value (for example, `NO_COLOR=1`)
+to write development access logs without ANSI colors. JSON logs are unchanged.
 
 HTTPS is required for upstream/facilitator URLs except localhost development.
 The example `.env` explicitly selects testnet; the compatibility default remains

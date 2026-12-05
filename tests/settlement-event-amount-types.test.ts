@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { tryParseAtomicAmount } from "../src/amount.js";
 import {
   SettlementBus,
   type SettlementEvent,
@@ -82,6 +83,39 @@ test("existing invalid numeric and string forms remain rejected", () => {
     "1.2",
   ])
     expect(() => bus.emitSettlement(event(amount))).toThrow();
+});
+
+test("amounts outside the package atomic range cannot reach settlement subscribers", () => {
+  const bus = new SettlementBus();
+  let deliveries = 0;
+  bus.on("settlement", () => {
+    deliveries++;
+  });
+  const unrepresentable: unknown[] = [
+    (1n << 256n) - 1n + 1n,
+    (1n << 256n).toString(),
+    `1${"0".repeat(256)}`,
+    `${"0".repeat(257)}1`,
+  ];
+  for (const amount of unrepresentable) {
+    // The bus must use the same rule as the rest of the package.
+    expect(tryParseAtomicAmount(amount)).toBeNull();
+    expect(() => bus.emitSettlement(event(amount))).toThrow();
+  }
+  expect(deliveries).toBe(0);
+});
+
+test("representable uint256 boundary values still reach subscribers", () => {
+  const boundary = (1n << 256n) - 1n;
+  for (const amount of [boundary, boundary.toString()]) {
+    const bus = new SettlementBus();
+    let received: SettlementEvent | undefined;
+    bus.on("settlement", (value: SettlementEvent) => {
+      received = value;
+    });
+    expect(bus.emitSettlement(event(amount))).toBe(true);
+    expect(received?.amount).toBe(amount);
+  }
 });
 
 test("EventEmitter return values and synchronous listener errors stay unchanged", () => {
