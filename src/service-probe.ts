@@ -172,7 +172,7 @@ export async function probeService(
           );
           code = validate(
             path,
-            JSON.parse(new TextDecoder().decode(bytes)),
+            JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
             chain,
             response.status,
           );
