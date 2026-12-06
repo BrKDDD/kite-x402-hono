@@ -373,6 +373,16 @@ Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct 
 
 The next release includes optional library components and security corrections described in [the PR review report](docs/pr-review-2026-11-04.md). Utilities require explicit integration; adding a helper does not automatically enable dynamic prices, cached payment authorization, webhooks, sessions, distributed limiting or response compression. Forwarded client IP headers are disabled by default; configure trusted proxies explicitly when deploying behind an ingress.
 
+### Optional tiered-fee volume retention
+
+`TieredFeeScheduler` keeps client volumes in monotonic update order. A successful
+payment moves its client to the end, so later writes reclaim the expired prefix
+and stop at the first live record instead of scanning all retained clients.
+Reads do not renew retention. The strict `now - lastUpdatedMs > epochTtlMs`
+boundary, 10,000-client capacity, discount arithmetic and owned snapshots remain
+unchanged. This optional helper is not installed in the default gateway; local
+microbenchmarks do not describe gateway or on-chain payment throughput.
+
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
