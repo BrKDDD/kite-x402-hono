@@ -403,6 +403,10 @@ Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bu
 
 The check reuses `loadConfig`, aggregates errors across required and optional validated settings, and outputs only field names, fixed guidance and the selected Kite network/asset/atomic price. It never prints credentials, raw URL values or parser exception messages. Unset optional fields retain startup defaults; existing permissive boolean/log settings retain their startup interpretation. Correct invalid fields and rerun to see the combined summary and deployment warnings. Library callers can import `checkConfig(env)` and `formatConfigPreflight(report)`.
 
+If `LOG_FORMAT` or `LOG_ENABLED` is set to an unsupported value, preflight warns
+that startup will use JSON format or leave access logging enabled, respectively.
+These warnings do not stop startup or fail preflight.
+
 This is offline configuration validation only: it does not bind a server port, contact the upstream or facilitator, prove wallet ownership, or execute a payment. It does not detect misspelled/unknown environment keys. Reachability and real payment acceptance require separate checks.
 
 ### Gateway service diagnostics
