@@ -45,6 +45,8 @@ facilitator 的 `/supported` 接口，只有当前配置的 Kite 网络、x402 v
 所选网络时，未付款请求会返回带有 x402 v2 `PAYMENT-REQUIRED` 的 402。如果 facilitator
 不可用，会返回 503；未完成付款验证前，代理不会调用上游。
 
+`/stats` 中的 `capacity.active` 表示当前占用并发名额的 `/v1/*` 请求数。`capacity.peak_active` 保存此应用实例启动以来的最高值，方便在流量高峰过后对照 `capacity.limit`。因名额已满被拒绝的请求计入 `traffic.busy`。
+
 示例是本地 echo API，不是已部署的服务，也不构成真实付费调用凭证。Bun 会自动读取
 `.env`；库函数 `loadConfig()` 只读取传入的环境对象。
 
