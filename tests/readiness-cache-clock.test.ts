@@ -53,3 +53,45 @@ test("readiness cache TTL starts when the probe finishes", async () => {
     monotonic.mockRestore();
   }
 });
+
+test("a refresh started during a cache hit renews TTL at completion", async () => {
+  let elapsed = 0;
+  let requests = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => elapsed);
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch() {
+      requests++;
+      elapsed += 200;
+      return new Response(null, { status: requests === 1 ? 200 : 503 });
+    },
+  });
+  try {
+    const probe = new ReadinessProbe({ cacheTtlMs: 100 }).addTarget({
+      name: "service",
+      url: server.url.href,
+    });
+    await probe.check();
+    elapsed = 299;
+    const [hit, refresh, joined] = await Promise.all([
+      probe.check(),
+      probe.check(true),
+      probe.check(),
+    ]);
+    expect(hit.status).toBe("UP");
+    expect(refresh.status).toBe("DOWN");
+    expect(joined).toEqual(refresh);
+    refresh.targets.service!.healthy = true;
+    expect(joined.targets.service!.healthy).toBe(false);
+    elapsed = 598;
+    expect((await probe.check()).targets.service!.healthy).toBe(false);
+    expect(requests).toBe(2);
+    elapsed = 599;
+    expect((await probe.check()).cached).toBe(false);
+    expect(requests).toBe(3);
+  } finally {
+    clock.mockRestore();
+    await server.stop(true);
+  }
+});
