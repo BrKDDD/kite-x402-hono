@@ -103,6 +103,11 @@ Bun.serve({ port: config.port, fetch: app.fetch });
 除本地开发外，上游和 facilitator 必须使用 HTTPS。示例 `.env` 明确选择 testnet，
 但兼容性默认值仍是 mainnet。本代理不需要钱包私钥。
 
+`UPSTREAM_TIMEOUT_MS` 同样约束等待上游响应头：即使注入的 transport 忽略 abort signal，
+网关也会超时后返回 `504 {"error":"upstream_timeout_or_abort"}`。已中止的付费请求不会调用
+transport；网关返回后迟到的响应体会被尽力取消，迟到的拒绝会被观察并忽略。超时不代表
+上游没有产生副作用。
+
 | 网络   | CAIP-2        | 代币   | 精度 | EIP-712 域                         |
 | ------ | ------------- | ------ | ---- | ---------------------------------- |
 | 主网   | `eip155:2366` | USDC.e | 6    | `Bridged USDC (Kite AI)`，版本 `2` |
