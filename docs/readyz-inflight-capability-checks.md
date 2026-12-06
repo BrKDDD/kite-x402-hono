@@ -17,7 +17,7 @@ Each app instance owns its in-flight state. `/healthz` and `/livez` remain local
 checks, and maintenance mode does not query the facilitator. Payment-server
 initialization remains independent: a slow readiness lookup does not serialize
 unpaid challenge initialization or merge verification/settlement operations.
-The optional `ReadinessProbeRunner` and its force-refresh/cache semantics are
+The optional `ReadinessProbe` and its force-refresh/cache semantics are
 separate and unchanged.
 
 The regression fixture uses controlled promises to compare backend call counts,
