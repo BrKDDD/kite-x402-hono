@@ -369,6 +369,8 @@ Access logs omit query strings, bodies and payment signatures. `clientIp` uses t
 
 Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct clients cannot change their identity with forwarding headers. Enable `TRUST_PROXY_HEADERS=true` only behind an ingress that replaces inbound forwarding headers. Set `TRUSTED_PROXY_CIDRS` (comma-separated IPs or CIDRs) to restrict trusted peers; X-Forwarded-For is then read from right to left until the first untrusted hop. Without that list, the explicit legacy flag trusts forwarding claims and requires an isolated ingress. Missing or malformed claims fall back to the socket peer. Programmatic callers can provide `AppOptions.clientIp`; otherwise they must pass the socket peer as `c.env.clientIp`.
 
+Offline `--check-config` warns when a nonempty `TRUSTED_PROXY_CIDRS` list is configured but `TRUST_PROXY_HEADERS` is disabled or unset. The list alone does not enable forwarding-header trust. This warning does not change startup policy, enable forwarded headers or fail a valid configuration; review the ingress trust boundary before enabling it.
+
 ### Community component review
 
 The next release includes optional library components and security corrections described in [the PR review report](docs/pr-review-2026-11-04.md). Utilities require explicit integration; adding a helper does not automatically enable dynamic prices, cached payment authorization, webhooks, sessions, distributed limiting or response compression. Forwarded client IP headers are disabled by default; configure trusted proxies explicitly when deploying behind an ingress.

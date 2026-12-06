@@ -88,6 +88,13 @@ export function checkConfig(
         message:
           "Forwarded claims are trusted without peer CIDR restrictions; use an isolated ingress that replaces client headers.",
       });
+    // CIDR列表不会启用转发头信任；提醒部署者该设置尚未参与身份解析。
+    if (!config.trustProxyHeaders && config.trustedProxyCidrs?.length)
+      report.warnings.push({
+        field: "TRUSTED_PROXY_CIDRS",
+        message:
+          "Configured proxy CIDRs are ignored while TRUST_PROXY_HEADERS is disabled; the gateway uses the socket peer. Enable forwarded-header trust only behind an ingress that replaces client headers.",
+      });
     const { rateLimitBurst, rateLimitRps } = config;
     if (rateLimitBurst !== undefined) {
       if (rateLimitRps === undefined)
