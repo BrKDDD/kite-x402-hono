@@ -207,3 +207,44 @@ test("response body cleanup failures do not invalidate an unpaid challenge", asy
     mock.mockRestore();
   }
 });
+
+test("replay transport failure retains the initial attempt and observed retry evidence", async () => {
+  const realFetch = globalThis.fetch;
+  let recoveryUrl: string | undefined;
+  let recoveryCalls = 0;
+  const mock = spyOn(globalThis, "fetch").mockImplementation((async (
+    input,
+    init,
+  ) => {
+    const url = String(input);
+    if (url === recoveryUrl && ++recoveryCalls === 2)
+      throw new Error("PRIVATE_REPLAY_FAILURE");
+    const response = await realFetch(input, init);
+    if (response.status === 503) recoveryUrl = url;
+    return response;
+  }) as typeof fetch);
+  try {
+    const report = await runDeliveryAcceptance();
+    expect(recoveryCalls).toBe(2);
+    expect(report.ok).toBe(false);
+    expect(
+      report.scenarios.find((entry) => entry.name === "upstream_failure"),
+    ).toEqual({
+      name: "upstream_failure",
+      ok: false,
+      status: 503,
+      events: ["verify", "upstream"],
+    });
+    expect(
+      report.retries.find((entry) => entry.name === "upstream_recovery"),
+    ).toEqual({
+      name: "upstream_recovery",
+      ok: false,
+      statuses: [503, 200],
+      events: ["verify", "upstream", "verify", "upstream", "settle"],
+    });
+    expect(JSON.stringify(report)).not.toContain("PRIVATE_REPLAY_FAILURE");
+  } finally {
+    mock.mockRestore();
+  }
+});

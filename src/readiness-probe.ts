@@ -35,6 +35,7 @@ export interface ReadinessProbeOptions {
 export class ReadinessProbe {
   private inFlight: Promise<ReadinessSnapshot> | undefined;
   private lastSnapshot: ReadinessSnapshot | null = null;
+  private cachedAt = 0;
   private readonly cacheTtlMs: number;
   private readonly defaultTimeoutMs: number;
   private readonly targets: ProbeTarget[] = [];
@@ -49,16 +50,17 @@ export class ReadinessProbe {
   }
 
   addTarget(target: ProbeTarget): this {
-    if (
-      !Number.isFinite(target.timeoutMs ?? this.defaultTimeoutMs) ||
-      (target.timeoutMs ?? this.defaultTimeoutMs) <= 0
-    )
+    const snapshot = { ...target };
+    const timeout = snapshot.timeoutMs ?? this.defaultTimeoutMs;
+    if (!Number.isFinite(timeout) || timeout <= 0)
       throw new Error("Invalid target timeout");
+    if (this.targets.some((existing) => existing.name === snapshot.name))
+      throw new Error("Duplicate readiness target name");
     this.lastSnapshot = null;
     // 新调用不能复用旧目标集的在途探测；旧调用仍可完成自己的快照。
     this.targetRevision++;
     this.inFlight = undefined;
-    this.targets.push({ ...target });
+    this.targets.push(snapshot);
     return this;
   }
 
@@ -107,15 +109,14 @@ export class ReadinessProbe {
 
   async check(force: boolean = false): Promise<ReadinessSnapshot> {
     if (this.inFlight) return structuredClone(await this.inFlight);
-    const now = Date.now();
     if (
       !force &&
       this.lastSnapshot &&
-      now - this.lastSnapshot.timestamp < this.cacheTtlMs
+      performance.now() - this.cachedAt < this.cacheTtlMs
     ) {
       return structuredClone({ ...this.lastSnapshot, cached: true });
     }
-    const run = this.checkOnce(now);
+    const run = this.checkOnce();
     this.inFlight = run;
     try {
       return structuredClone(await run);
@@ -123,7 +124,8 @@ export class ReadinessProbe {
       if (this.inFlight === run) this.inFlight = undefined;
     }
   }
-  private async checkOnce(now: number): Promise<ReadinessSnapshot> {
+  private async checkOnce(): Promise<ReadinessSnapshot> {
+    const now = Date.now();
     const revision = this.targetRevision;
     const targets = [...this.targets];
 
@@ -161,7 +163,10 @@ export class ReadinessProbe {
     };
 
     // 目标变更后完成的旧批次不能恢复过时缓存，也不能覆盖较新的结果。
-    if (revision === this.targetRevision) this.lastSnapshot = snapshot;
+    if (revision === this.targetRevision) {
+      this.lastSnapshot = snapshot;
+      this.cachedAt = performance.now();
+    }
     return snapshot;
   }
 }

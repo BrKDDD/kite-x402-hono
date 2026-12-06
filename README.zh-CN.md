@@ -59,6 +59,9 @@ bunx kite-x402-hono
 
 公开版本及安装信息：[kite-x402-hono](https://www.npmjs.com/package/kite-x402-hono)。
 
+支持 `--version` 的版本可通过 `bunx kite-x402-hono --version` 查看安装包的版本号，
+无需启动代理。
+
 也可以作为库使用：
 
 ```ts
@@ -93,6 +96,9 @@ Bun.serve({ port: config.port, fetch: app.fetch });
 | `SHUTDOWN_TIMEOUT_MS`     | `10000`                              | 接收 SIGINT/SIGTERM 信号时排空在途请求的毫秒数（1 至 60000） |
 
 | `MAINTENANCE_MODE` | `false` | 维护排空开关（`true` 或 `1`）；`/readyz` 与 `/v1/*` 返回 503 与 Retry-After |
+
+使用 `LOG_FORMAT=dev` 时，可设置任意非空的 [`NO_COLOR`](https://no-color.org/) 值
+（例如 `NO_COLOR=1`）去掉访问日志的 ANSI 颜色；JSON 日志不受影响。
 
 除本地开发外，上游和 facilitator 必须使用 HTTPS。示例 `.env` 明确选择 testnet，
 但兼容性默认值仍是 mainnet。本代理不需要钱包私钥。

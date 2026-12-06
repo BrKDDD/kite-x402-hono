@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { Hono } from "hono";
 import {
@@ -12,9 +12,9 @@ import {
 } from "../src/index.js";
 
 test("readiness snapshots cannot mutate retained health and expire exactly at TTL", () => {
-  const original = Date.now;
   let now = 1000;
-  Date.now = () => now;
+  const date = spyOn(Date, "now").mockImplementation(() => now);
+  const elapsed = spyOn(performance, "now").mockImplementation(() => now);
   try {
     const probe = new CachedReadinessProbe(10);
     const details = { database: true };
@@ -25,7 +25,8 @@ test("readiness snapshots cannot mutate retained health and expire exactly at TT
     expect(probe.getCachedOrStale()).toBeNull();
     expect(() => new CachedReadinessProbe(NaN)).toThrow();
   } finally {
-    Date.now = original;
+    date.mockRestore();
+    elapsed.mockRestore();
   }
 });
 

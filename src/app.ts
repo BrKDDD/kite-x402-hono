@@ -36,6 +36,11 @@ export interface AppOptions {
   logSink?: ((line: string) => void) | undefined;
 }
 
+function sampleMemory() {
+  const { rss, heapUsed, heapTotal } = process.memoryUsage();
+  return { rss, heap_used: heapUsed, heap_total: heapTotal };
+}
+
 export function createApp(
   config: Config = loadConfig(),
   options: AppOptions = {},
@@ -48,7 +53,9 @@ export function createApp(
   // Attach standard security headers to protect against MIME-sniffing,
   // clickjacking, and XSS across all routes.
   app.use("*", secureHeaders());
-  const startTime = Date.now();
+  const startedAtMs = performance.now();
+  const uptimeSeconds = () =>
+    Math.floor((performance.now() - startedAtMs) / 1000);
   let totalRequests = 0;
   let activeRequests = 0;
   const statusCounts: Record<string, number> = {};
@@ -212,7 +219,6 @@ export function createApp(
     );
   }
   let active = 0;
-  const startedAt = Date.now();
   const metrics = {
     total: 0,
     successful: 0,
@@ -321,17 +327,13 @@ export function createApp(
   app.get("/metrics", (c) =>
     c.json(
       {
-        uptime_seconds: Math.floor((Date.now() - startTime) / 1000),
+        uptime_seconds: uptimeSeconds(),
         total_requests: totalRequests,
         active_requests: activeRequests,
         status_counts: statusCounts,
         network: config.chain.network,
         asset: config.chain.symbol,
-        memory: {
-          rss: process.memoryUsage().rss,
-          heap_used: process.memoryUsage().heapUsed,
-          heap_total: process.memoryUsage().heapTotal,
-        },
+        memory: sampleMemory(),
       },
       200,
       { "cache-control": "no-store" },
@@ -430,7 +432,7 @@ export function createApp(
     c.json(
       {
         ok: true,
-        uptime_seconds: Math.floor((Date.now() - startedAt) / 1000),
+        uptime_seconds: uptimeSeconds(),
         capacity: {
           limit: capacity,
           active,
