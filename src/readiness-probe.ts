@@ -7,6 +7,7 @@
 export interface ProbeTarget {
   name: string;
   url: string;
+  /** 请求截止毫秒，须为有限正数且不超过2147483647，避免定时器溢出。 */
   timeoutMs?: number;
 }
 
@@ -28,7 +29,7 @@ export interface ReadinessSnapshot {
 export interface ReadinessProbeOptions {
   /** How long to cache probe results in milliseconds to prevent hammering remotes. Default: 5,000ms */
   cacheTtlMs?: number;
-  /** Request timeout for individual target probes in milliseconds. Default: 3,000ms */
+  /** Request timeout in milliseconds: positive and at most 2,147,483,647. Default: 3,000ms. */
   timeoutMs?: number;
 }
 
@@ -42,17 +43,20 @@ export class ReadinessProbe {
   private targetRevision = 0;
 
   constructor(options: ReadinessProbeOptions = {}) {
-    for (const n of [options.cacheTtlMs ?? 5000, options.timeoutMs ?? 3000])
+    const timeoutMs = options.timeoutMs ?? 3000;
+    for (const n of [options.cacheTtlMs ?? 5000, timeoutMs])
       if (!Number.isFinite(n) || n <= 0)
         throw new Error("Invalid probe limits");
+    // 缓存TTL仅做时间差比较；只有实际交给setTimeout的请求截止需要此上界。
+    if (timeoutMs > 2_147_483_647) throw new Error("Invalid probe limits");
     this.cacheTtlMs = options.cacheTtlMs ?? 5_000;
-    this.defaultTimeoutMs = options.timeoutMs ?? 3_000;
+    this.defaultTimeoutMs = timeoutMs;
   }
 
   addTarget(target: ProbeTarget): this {
     const snapshot = { ...target };
     const timeout = snapshot.timeoutMs ?? this.defaultTimeoutMs;
-    if (!Number.isFinite(timeout) || timeout <= 0)
+    if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2_147_483_647)
       throw new Error("Invalid target timeout");
     if (this.targets.some((existing) => existing.name === snapshot.name))
       throw new Error("Duplicate readiness target name");
