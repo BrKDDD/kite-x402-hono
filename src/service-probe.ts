@@ -53,8 +53,12 @@ function validate(
   chain: KiteNetwork,
   status: number,
 ): ServiceProbeCode {
-  if (!object(body)) return "invalid_response";
-  if (path === "/readyz" && status === 503 && body.ok === false) {
+  if (
+    path === "/readyz" &&
+    status === 503 &&
+    object(body) &&
+    body.ok === false
+  ) {
     if (
       body.error === "maintenance_mode" ||
       body.error === "facilitator_unavailable" ||
@@ -63,7 +67,8 @@ function validate(
       return body.error;
   }
   if (status !== 200) return "http_error";
-  if (typeof body.network !== "string") return "invalid_response";
+  if (!object(body) || typeof body.network !== "string")
+    return "invalid_response";
   if (body.network !== chain.network) return "network_mismatch";
   if (path !== "/.well-known/x402") {
     if (body.ok !== true) return "invalid_response";
@@ -167,7 +172,7 @@ export async function probeService(
           );
           code = validate(
             path,
-            JSON.parse(new TextDecoder().decode(bytes)),
+            JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
             chain,
             response.status,
           );
@@ -175,9 +180,11 @@ export async function probeService(
       } catch {
         code = controller.signal.aborted
           ? "timeout"
-          : response
-            ? "invalid_response"
-            : "unreachable";
+          : response?.status === 503
+            ? "http_error"
+            : response
+              ? "invalid_response"
+              : "unreachable";
       } finally {
         clearTimeout(timer);
         // Do not wait for a remote producer's cancellation to complete.

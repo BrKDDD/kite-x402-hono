@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { harness } from "./helpers.js";
 
 test("livez reports 200 ok liveness probe without touching upstream or facilitator", async () => {
@@ -55,4 +55,26 @@ test("metrics increments total_requests and records HTTP status distributions", 
   expect(data.status_counts["4xx"]).toBeGreaterThanOrEqual(1);
   expect(data.status_counts["200"]).toBeGreaterThanOrEqual(2);
   expect(data.status_counts["404"]).toBeGreaterThanOrEqual(1);
+});
+
+test("stats and metrics measure elapsed uptime across wall-clock adjustments", async () => {
+  const wall = spyOn(Date, "now").mockReturnValue(100_000);
+  const monotonic = spyOn(performance, "now").mockReturnValue(5000);
+  try {
+    const { app } = harness();
+    for (const [wallMs, elapsedMs, seconds] of [
+      [40_000, 2750, 2],
+      [160_000, 3100, 3],
+    ] as const) {
+      wall.mockReturnValue(wallMs);
+      monotonic.mockReturnValue(5000 + elapsedMs);
+      for (const path of ["/stats", "/metrics"]) {
+        const res = await app.request(path);
+        expect((await res.json()).uptime_seconds).toBe(seconds);
+      }
+    }
+  } finally {
+    monotonic.mockRestore();
+    wall.mockRestore();
+  }
 });

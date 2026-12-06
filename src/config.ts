@@ -59,6 +59,8 @@ function httpUrl(value: string, key: string, originOnly = false): string {
     url.password ||
     url.search ||
     url.hash ||
+    url.href.includes("?") ||
+    url.href.includes("#") ||
     (originOnly && url.pathname !== "/")
   ) {
     throw new Error(
@@ -88,8 +90,9 @@ export function loadConfig(
       "KITE_NETWORK must be mainnet, testnet, or a recognized Kite chain ID (2366, 2368, eip155:2366, eip155:2368)",
     );
   }
-  const price = get("PRICE_USD", "0.001").replace(/^\$/, "");
-  parsePrice(price, chain);
+  const rawPrice = get("PRICE_USD", "0.001");
+  parsePrice(rawPrice, chain);
+  const price = rawPrice.replace(/^\$/, "");
   const authHeader = get("UPSTREAM_AUTH_HEADER", "Authorization").toLowerCase();
   if (
     !/^[!#$%&'*+.^_`|~\da-z-]+$/.test(authHeader) ||
@@ -120,7 +123,8 @@ export function loadConfig(
     );
   }
   const authValue = get("UPSTREAM_AUTH_VALUE");
-  if (/[\r\n\0]/.test(authValue))
+  // Headers.set expects a ByteString. Reject non-encodable values at startup.
+  if (/[\r\n\0\u0100-\uffff]/.test(authValue))
     throw new Error("UPSTREAM_AUTH_VALUE contains invalid characters");
   return {
     payTo,

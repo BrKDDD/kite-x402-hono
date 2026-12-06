@@ -84,6 +84,7 @@ export function summarizeAcceptance(
     ...project("retries", d.retries),
   ];
   const calls = object(l.paymentCalls) ? l.paymentCalls : {};
+  const cleanupFailures = d.cleanupFailures;
   const suites = {
     diagnostics:
       l.ok === true &&
@@ -97,6 +98,8 @@ export function summarizeAcceptance(
     delivery:
       d.ok === true &&
       d.scope === "simulated-delivery-only" &&
+      (cleanupFailures === undefined ||
+        (Array.isArray(cleanupFailures) && cleanupFailures.length === 0)) &&
       checks.filter((c) => c.suite !== "diagnostics").every((c) => c.ok) &&
       Array.isArray(d.scenarios) &&
       d.scenarios.length === names.delivery.length &&

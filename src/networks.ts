@@ -30,6 +30,10 @@ export const KITE_NETWORKS = {
 } as const satisfies Record<string, KiteNetwork>;
 
 export function parsePrice(price: string, chain: KiteNetwork): AssetAmount {
+  const decimals = chain.decimals;
+  if (!Number.isSafeInteger(decimals) || decimals < 0 || decimals > 77) {
+    throw new Error("Token decimals must be an integer between 0 and 77");
+  }
   const value = price.trim().replace(/^\$/, "");
   if (!/^\d+(?:\.\d{1,6})?$/.test(value) || value.length > 40) {
     throw new Error(
@@ -37,8 +41,12 @@ export function parsePrice(price: string, chain: KiteNetwork): AssetAmount {
     );
   }
   const [whole = "0", fractional = ""] = value.split(".");
-  const units = BigInt(whole + fractional.padEnd(chain.decimals, "0"));
+  if (fractional.length > decimals) {
+    throw new Error(`PRICE_USD cannot exceed ${decimals} fractional digits`);
+  }
+  const units = BigInt(whole + fractional.padEnd(decimals, "0"));
   if (units <= 0n) throw new Error("PRICE_USD must be greater than zero");
+  if (units >= 1n << 256n) throw new Error("PRICE_USD exceeds uint256 range");
   return {
     asset: chain.asset,
     amount: units.toString(),

@@ -25,6 +25,7 @@ export class EdgeRateThrottler {
   private clock: EdgeClock;
   private windowMs: number;
   private highWaterByClient = new Map<string, number>();
+  private inFlightNewClients = new Map<string, number>();
   private readonly maxTrackedClients: number;
 
   constructor(
@@ -63,23 +64,47 @@ export class EdgeRateThrottler {
 
     const wallWindow = Math.floor(now / this.windowMs);
     const previous = this.highWaterByClient.get(clientId);
-    if (
-      previous === undefined &&
-      this.highWaterByClient.size >= this.maxTrackedClients
-    )
-      return { allowed: false, remaining: 0 };
+    let reservedNew = false;
+    if (previous === undefined) {
+      if (
+        !this.inFlightNewClients.has(clientId) &&
+        this.highWaterByClient.size + this.inFlightNewClients.size >=
+          this.maxTrackedClients
+      )
+        return { allowed: false, remaining: 0 };
+      this.inFlightNewClients.set(
+        clientId,
+        (this.inFlightNewClients.get(clientId) ?? 0) + 1,
+      );
+      reservedNew = true;
+    }
     const window =
       previous === undefined ? wallWindow : Math.max(wallWindow, previous);
-    this.highWaterByClient.set(clientId, window);
 
     const key = ["ratelimit", this.windowSeconds, window, clientId].join(":");
-    const count = await this.backend.increment(key, this.windowSeconds);
-    if (!Number.isSafeInteger(count) || count < 1)
-      throw new Error("Backend must atomically return a positive counter");
-    const allowed = count <= this.maxRequests;
-    return {
-      allowed,
-      remaining: Math.max(0, this.maxRequests - count),
-    };
+    try {
+      const count = await this.backend.increment(key, this.windowSeconds);
+      if (!Number.isSafeInteger(count) || count < 1)
+        throw new Error("Backend must atomically return a positive counter");
+      const latest = this.highWaterByClient.get(clientId);
+      this.highWaterByClient.set(
+        clientId,
+        latest === undefined ? window : Math.max(latest, window),
+      );
+      this.inFlightNewClients.delete(clientId);
+      const allowed = count <= this.maxRequests;
+      return {
+        allowed,
+        remaining: Math.max(0, this.maxRequests - count),
+      };
+    } finally {
+      if (reservedNew) {
+        const pending = this.inFlightNewClients.get(clientId);
+        if (pending !== undefined) {
+          if (pending <= 1) this.inFlightNewClients.delete(clientId);
+          else this.inFlightNewClients.set(clientId, pending - 1);
+        }
+      }
+    }
   }
 }

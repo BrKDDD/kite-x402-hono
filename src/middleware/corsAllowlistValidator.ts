@@ -44,9 +44,10 @@ export function corsAllowlistValidator(
       });
     if (preflight) {
       const requestedHeaders = c.req.header("access-control-request-headers");
+      const trimmedHeaders = requestedHeaders?.trim();
       const validHeaders =
-        requestedHeaders === undefined ||
-        requestedHeaders
+        !trimmedHeaders ||
+        trimmedHeaders
           .split(",")
           .every((h) => headers.includes(h.trim().toLowerCase()));
       const vary =
@@ -56,25 +57,20 @@ export function corsAllowlistValidator(
           Vary: vary,
           "Cache-Control": "no-store",
         });
-      return new Response(null, {
-        status: 204,
-        headers: {
-          Vary: vary,
-          "Cache-Control": "no-store",
-          "Access-Control-Allow-Origin": origin!,
-          "Access-Control-Allow-Methods": methods.join(", "),
-          "Access-Control-Allow-Headers": headers.join(", "),
-          ...(credentials
-            ? { "Access-Control-Allow-Credentials": "true" }
-            : {}),
-        },
+      return c.body(null, 204, {
+        Vary: vary,
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": origin!,
+        "Access-Control-Allow-Methods": methods.join(", "),
+        "Access-Control-Allow-Headers": headers.join(", "),
+        ...(credentials ? { "Access-Control-Allow-Credentials": "true" } : {}),
       });
     }
     // Ordinary OPTIONS must reach payment/application middleware.
     await next();
     for (const key of [...c.res.headers.keys()])
       if (key.toLowerCase().startsWith("access-control-"))
-        c.res.headers.delete(key);
+        c.header(key, undefined);
     const vary = c.res.headers.get("vary");
     if (
       !vary

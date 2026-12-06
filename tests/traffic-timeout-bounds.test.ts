@@ -124,3 +124,45 @@ test("draining skips expired work before the timeout callback fires", async () =
     clock.mockRestore();
   }
 });
+
+test("a late drain preserves priority and FIFO among surviving tasks", async () => {
+  const shaper = new TrafficShaper({
+    maxConcurrency: 1,
+    maxQueueDepth: 4,
+    queueTimeoutMs: 1000,
+  });
+  const gate = Promise.withResolvers<void>();
+  const running = shaper.schedule(() => gate.promise);
+  const clock = spyOn(performance, "now").mockReturnValue(0);
+  const order: string[] = [];
+  try {
+    const expired = shaper.schedule(async () => order.push("expired"), 20);
+    clock.mockReturnValue(1);
+    await expect(shaper.schedule(async () => {}, NaN)).rejects.toThrow(
+      "Invalid priority",
+    );
+    const low = shaper.schedule(async () => order.push("low"), 1);
+    const first = shaper.schedule(async () => {
+      order.push("first");
+      throw new Error("task failure");
+    }, 10);
+    const second = shaper.schedule(async () => order.push("second"), 10);
+    clock.mockReturnValue(1000);
+    gate.resolve();
+    const results = await Promise.allSettled([expired, first, second, low]);
+    await running;
+    expect(results[0]).toMatchObject({
+      status: "rejected",
+      reason: new Error("TrafficShaper request queued timeout (1000ms)"),
+    });
+    expect(results[1]).toMatchObject({
+      status: "rejected",
+      reason: new Error("task failure"),
+    });
+    expect(order).toEqual(["first", "second", "low"]);
+    expect(shaper.stats).toMatchObject({ active: 0, queued: 0 });
+  } finally {
+    gate.resolve();
+    clock.mockRestore();
+  }
+});

@@ -32,7 +32,7 @@ const checks: Record<string, string> = {
   UPSTREAM_AUTH_HEADER:
     "Use a valid non-reserved application authentication header name.",
   UPSTREAM_AUTH_VALUE:
-    "Remove embedded CR, LF or NUL characters from the credential.",
+    "Use a Latin-1 HTTP header value without CR, LF or NUL characters.",
   PORT: "Use an integer from 1 to 65535.",
   UPSTREAM_TIMEOUT_MS: "Use an integer from 1 to 120000 milliseconds.",
   MAX_BODY_BYTES: "Use an integer from 1 to 16777216 bytes.",
@@ -88,12 +88,21 @@ export function checkConfig(
         message:
           "Forwarded claims are trusted without peer CIDR restrictions; use an isolated ingress that replaces client headers.",
       });
-    if (config.rateLimitBurst && !config.rateLimitRps)
-      report.warnings.push({
-        field: "RATE_LIMIT_BURST",
-        message:
-          "Burst is configured but RATE_LIMIT_RPS is unset; built-in rate limiting is disabled.",
-      });
+    const { rateLimitBurst, rateLimitRps } = config;
+    if (rateLimitBurst !== undefined) {
+      if (rateLimitRps === undefined)
+        report.warnings.push({
+          field: "RATE_LIMIT_BURST",
+          message:
+            "Burst is configured but RATE_LIMIT_RPS is unset; built-in rate limiting is disabled.",
+        });
+      else if (rateLimitBurst < rateLimitRps)
+        report.warnings.push({
+          field: "RATE_LIMIT_BURST",
+          message:
+            "Startup ignores a burst below RATE_LIMIT_RPS and uses the default burst. Set RATE_LIMIT_BURST at least as high as RATE_LIMIT_RPS to apply it.",
+        });
+    }
     if (config.maintenanceMode)
       report.warnings.push({
         field: "MAINTENANCE_MODE",

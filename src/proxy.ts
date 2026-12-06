@@ -61,16 +61,26 @@ export async function readLimited(
   limit: number,
   signal?: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError("Invalid read limit");
   if (!stream) return new Uint8Array();
   const reader = stream.getReader();
   let completed = false;
   let cancelled = false;
+  let resolveAborted: (() => void) | undefined;
+  const ABORTED = Symbol("aborted");
+  const aborted = signal
+    ? new Promise<typeof ABORTED>((resolve) => {
+        resolveAborted = () => resolve(ABORTED);
+      })
+    : undefined;
   const cancel = () => {
     if (cancelled) return;
     cancelled = true;
+    resolveAborted?.();
     // Cleanup belongs to the stream producer and must not replace the read diagnostic.
     try {
-      void reader.cancel().catch(() => {});
+      void reader.cancel()?.catch(() => {});
     } catch {
       /* best effort */
     }
@@ -81,7 +91,16 @@ export async function readLimited(
   try {
     while (true) {
       signal?.throwIfAborted();
-      const { done, value } = await reader.read();
+      const readPromise = reader.read();
+      if (aborted) void readPromise.catch(() => {});
+      const step = aborted
+        ? await Promise.race([readPromise, aborted])
+        : await readPromise;
+      if (step === ABORTED) {
+        signal!.throwIfAborted();
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
+      const { done, value } = step;
       signal?.throwIfAborted();
       if (done) {
         completed = true;
@@ -97,7 +116,11 @@ export async function readLimited(
   } finally {
     signal?.removeEventListener("abort", cancel);
     if (!completed) cancel();
-    reader.releaseLock();
+    try {
+      reader.releaseLock();
+    } catch {
+      /* best effort */
+    }
   }
   const output = new Uint8Array(size);
   let offset = 0;
@@ -178,7 +201,11 @@ export async function proxy(
       upstream.status < 400 &&
       upstream.status !== 304
     ) {
-      void upstream.body?.cancel().catch(() => {});
+      try {
+        void upstream.body?.cancel()?.catch(() => {});
+      } catch {
+        /* best effort */
+      }
       return Response.json(
         { error: "upstream_redirect_refused" },
         { status: 502 },
