@@ -158,6 +158,12 @@ Compatibility notes:
   client disconnects or stalls while streaming upload chunks, the body reader aborts
   promptly with `408 Request Timeout` (`{"error":"request_timeout_or_abort"}`) and cleans up
   stream locks and timer handles without contacting upstream.
+- Waiting for upstream response headers is also bounded by `UPSTREAM_TIMEOUT_MS`,
+  even when an injected transport ignores its abort signal. A pre-aborted paid
+  request never calls the transport; after the gateway returns
+  `504 {"error":"upstream_timeout_or_abort"}`, a late response body is cancelled
+  on a best-effort basis and a late rejection is observed. A timeout does not
+  prove that an upstream side effect did not occur.
 - Upstream actions happen before settlement. For non-idempotent POST operations,
   settlement failure does not undo the upstream action. Use an upstream with
   idempotency support; the wrapper does not provide exactly-once execution.
