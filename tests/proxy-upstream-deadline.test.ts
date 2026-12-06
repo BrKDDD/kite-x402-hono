@@ -39,15 +39,11 @@ test("proxy times out when an injected upstream ignores the abort signal", async
   const eventuallyReleased = late.promise;
 
   const response = await bounded(
-    proxy(
-      new Request("https://gateway.example/v1/echo"),
-      config,
-      (request) => {
-        upstreamSignal = request.signal;
-        admitted.resolve();
-        return eventuallyReleased;
-      },
-    ),
+    proxy(new Request("https://gateway.example/v1/echo"), config, (request) => {
+      upstreamSignal = request.signal;
+      admitted.resolve();
+      return eventuallyReleased;
+    }),
     "proxy with uncooperative upstream",
   );
 
@@ -175,10 +171,8 @@ test("upstream body reads keep the existing deadline after headers arrive", asyn
   });
 
   const response = await bounded(
-    proxy(
-      new Request("https://gateway.example/v1/echo"),
-      config,
-      () => Promise.resolve(new Response(stalledBody, { status: 200 })),
+    proxy(new Request("https://gateway.example/v1/echo"), config, () =>
+      Promise.resolve(new Response(stalledBody, { status: 200 })),
     ),
     "proxy with stalled response body",
   );
