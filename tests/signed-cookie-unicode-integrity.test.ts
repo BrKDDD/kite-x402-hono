@@ -32,7 +32,9 @@ describe("SignedCookieManager exact string identity", () => {
     // The replacement character and a lone surrogate encode to identical UTF-8 bytes,
     // so the unchanged MAC still validates while the returned string differs.
     const tampered = `account-\ud800.${mac}`;
-    expect(Buffer.from("account-\ufffd").equals(Buffer.from("account-\ud800"))).toBe(true);
+    expect(
+      Buffer.from("account-\ufffd").equals(Buffer.from("account-\ud800")),
+    ).toBe(true);
     expect(manager().verify(tampered)).toBeNull();
   });
 
@@ -61,7 +63,11 @@ describe("SignedCookieManager exact string identity", () => {
   it("ordinary tampering and wrong keys are still rejected", () => {
     const signed = manager().sign("session-1");
     expect(manager().verify(signed)).toBe("session-1");
-    expect(manager().verify(`session-2.${signed.slice(signed.lastIndexOf(".") + 1)}`)).toBeNull();
+    expect(
+      manager().verify(
+        `session-2.${signed.slice(signed.lastIndexOf(".") + 1)}`,
+      ),
+    ).toBeNull();
     expect(new SignedCookieManager("b".repeat(40)).verify(signed)).toBeNull();
     expect(manager().verify("not-a-token")).toBeNull();
     // Non-string inputs must be rejected without throwing.
