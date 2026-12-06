@@ -15,6 +15,7 @@ describe("GET /stats operational metrics", () => {
     expect(typeof body.uptime_seconds).toBe("number");
     expect(body.capacity.limit).toBe(64);
     expect(body.capacity.active).toBe(0);
+    expect(body.capacity.peak_active).toBe(0);
     expect(body.traffic).toEqual({
       total: 0,
       successful: 0,

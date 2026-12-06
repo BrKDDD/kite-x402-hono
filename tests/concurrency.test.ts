@@ -39,12 +39,16 @@ test("a burst admits only capacity and rejects overflow before payment verificat
     expect(events.filter((x) => x === "verify")).toHaveLength(2);
     expect(events.filter((x) => x === "upstream")).toHaveLength(2);
     expect((await app.request("/healthz")).status).toBe(200);
+    const busyStats = await (await app.request("/stats")).json();
+    expect(busyStats.capacity).toMatchObject({ active: 2, peak_active: 2 });
   } finally {
     unblock.release();
   }
   expect((await first).status).toBe(200);
   expect((await second).status).toBe(200);
   expect((await app.request("/v1/echo", { headers })).status).toBe(200);
+  const idleStats = await (await app.request("/stats")).json();
+  expect(idleStats.capacity).toMatchObject({ active: 0, peak_active: 2 });
 });
 
 test("capacity remains reserved until settlement completes", async () => {
