@@ -217,6 +217,11 @@ attempt. A matching retry returns the cached response and payment receipt with
 `Idempotent-Replayed: true` without verification, another upstream call or another
 settlement, including when an injected `PaymentNonceReplayGuard` is enabled.
 
+Omit the header for an ordinary paid request without replay caching. A supplied
+empty or whitespace-only key is invalid: it returns
+`400 {"error":"invalid_idempotency_key"}` before payment verification, forwarding
+or settlement.
+
 A key alone cannot retrieve paid data: missing or invalid payment still returns 402. Different payment credentials have independent cache entries. Reusing the
 same credential and key with different request content, or while the original
 request is still running, returns `409 {"error":"idempotency_conflict"}`. Cache
