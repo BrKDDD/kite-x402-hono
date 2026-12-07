@@ -720,3 +720,15 @@ to one five-second test budget. Each variant keeps its own localhost request
 counter, cleanup and error/privacy assertions. This changes test organization,
 not CLI behavior or the number of argument scenarios; the former aggregate test
 becomes twelve test results, rather than eleven new behavior cases.
+
+### Optional RPC circuit cooldowns
+
+`RpcCircuitBreakerManager` is an opt-in, in-memory endpoint selector; it does not
+send RPC requests or change `createApp` wiring. Within one endpoint's consecutive
+failure streak, backward timestamp samples cannot shorten the cooldown measured
+from its latest observed failure. Later forward failures still extend that wait.
+Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
+`recordSuccess` or cooldown recovery ends the streak, so a subsequent failure
+starts from its own timestamp; other endpoints retain independent state. Non-finite
+clocks remain invalid. This local rule does not provide monotonic elapsed timing,
+cross-worker coordination or protection from forward wall-clock jumps.
