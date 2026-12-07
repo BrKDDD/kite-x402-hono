@@ -596,3 +596,10 @@ do not echo the path or body. These options are only valid in challenge mode.
 POST really sends the body to the target: use only operator-controlled endpoints,
 which may have side effects if payment protection is misconfigured. No signature,
 retry or payment is performed. This feature is Unreleased until separately published.
+
+`ReceiptMemoryCache` accepts primitive string receipt IDs and payer labels only,
++with the existing nonempty/512-character bounds and matching record ID. Invalid
++identifiers are rejected before a write can replace or evict a cached receipt;
++values are not coerced. Its single-field snapshots, amount/TTL checks and LRU
++policy remain in place. This optional local cache stores caller-verified metadata;
++it does not verify a payment or provide durable replay protection.
