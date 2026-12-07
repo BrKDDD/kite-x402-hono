@@ -387,6 +387,15 @@ Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct 
 
 The next release includes optional library components and security corrections described in [the PR review report](docs/pr-review-2026-11-04.md). Utilities require explicit integration; adding a helper does not automatically enable dynamic prices, cached payment authorization, webhooks, sessions, distributed limiting or response compression. Forwarded client IP headers are disabled by default; configure trusted proxies explicitly when deploying behind an ingress.
 
+The optional `ResponseCacheStore` shares finite, nondecreasing clock observations
+across reads (including misses) and writes. Its `createdAt` and `expiresAt` values
+use that observed clock baseline, which `clear()` retains while removing records.
+Backward wall-clock corrections cannot revive responses already observed expired
+or shorten a newly written TTL. Nonfinite readings are rejected; exact read
+deadlines remain inclusive. This is local retention bookkeeping, not a trusted
+elapsed-time source: unobserved corrections, forward jumps and process restarts
+remain outside its guarantee. The default proxy does not install this utility.
+
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
 The optional `TrafficShaper` rejects queued work at or past its `queueTimeoutMs` deadline, even if the timer callback is delayed. The timeout applies only while waiting for a slot. Set it to `0` to disable it.
