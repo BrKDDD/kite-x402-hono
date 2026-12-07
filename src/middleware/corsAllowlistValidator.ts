@@ -81,9 +81,10 @@ export function corsAllowlistValidator(
     if (allowed) {
       c.header("Access-Control-Allow-Origin", origin!);
       if (credentials) c.header("Access-Control-Allow-Credentials", "true");
+      // 网关已携带幂等重放标记；允许的跨域调用方也须能读取该缓存结果。
       c.header(
         "Access-Control-Expose-Headers",
-        "Payment-Required, Payment-Response, Retry-After, X-Request-ID, X-Response-Time",
+        "Payment-Required, Payment-Response, Retry-After, X-Request-ID, X-Response-Time, Idempotent-Replayed",
       );
     }
   };
