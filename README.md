@@ -375,6 +375,8 @@ The next release includes optional library components and security corrections d
 
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
+The optional `TrafficShaper` rejects queued work at or past its `queueTimeoutMs` deadline, even if the timer callback is delayed. The timeout applies only while waiting for a slot. Set it to `0` to disable it.
+
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
 
 ### Optional structured error handler
