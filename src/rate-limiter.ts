@@ -205,10 +205,11 @@ export function createRateLimiterMiddleware(
     }
 
     await next();
-    c.res.headers.set("Cache-Control", "no-store");
-    c.res.headers.set("X-RateLimit-Limit", status.limit.toString());
-    c.res.headers.set("X-RateLimit-Remaining", status.remaining.toString());
-    c.res.headers.set("X-RateLimit-Reset", status.resetInSec.toString());
+    // Node 的 fetch/redirect 响应头只读，使用 Hono 保留正文与状态并复制头。
+    c.header("Cache-Control", "no-store");
+    c.header("X-RateLimit-Limit", status.limit.toString());
+    c.header("X-RateLimit-Remaining", status.remaining.toString());
+    c.header("X-RateLimit-Reset", status.resetInSec.toString());
   };
 }
 
