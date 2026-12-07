@@ -109,6 +109,19 @@ export function checkConfig(
         message:
           "Maintenance mode is enabled: paid routes and readiness return 503.",
       });
+    const logFormat = env.LOG_FORMAT?.trim();
+    if (logFormat && logFormat !== "json" && logFormat !== "dev")
+      report.warnings.push({
+        field: "LOG_FORMAT",
+        message: "Use json or dev; startup uses json for unsupported values.",
+      });
+    const logEnabled = env.LOG_ENABLED?.trim();
+    if (logEnabled && logEnabled !== "true" && logEnabled !== "false")
+      report.warnings.push({
+        field: "LOG_ENABLED",
+        message:
+          "Use true or false; startup leaves access logging enabled for unsupported values.",
+      });
     report.ok = true;
   } catch {
     report.errors.push({
