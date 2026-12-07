@@ -373,6 +373,13 @@ Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct 
 
 The next release includes optional library components and security corrections described in [the PR review report](docs/pr-review-2026-11-04.md). Utilities require explicit integration; adding a helper does not automatically enable dynamic prices, cached payment authorization, webhooks, sessions, distributed limiting or response compression. Forwarded client IP headers are disabled by default; configure trusted proxies explicitly when deploying behind an ingress.
 
+The optional `WebhookDispatcher` bounds waiting for a notification response even
+when an injected transport ignores its abort signal, provided the event loop can
+run. It observes late transport rejections and best-effort cancels late response
+bodies without retrying delivery. This does not cancel an already dispatched
+notification or prove whether the recipient received it. A notification timeout
+does not prove settlement failed and must not trigger a second payment.
+
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
