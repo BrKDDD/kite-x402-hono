@@ -6,12 +6,12 @@ export interface RateLimitBackend {
 export type EdgeClock = () => number;
 
 /**
- * Fixed-window edge throttler that never grants a fresh quota on a backward
- * clock step.
+ * Fixed-window edge throttler with per-client rollback protection.
  *
  * Invariants:
- * - each client's highest observed window is monotonic and never deleted. A
- *   rollback therefore reuses the already-spent window key.
+ * - valid counter responses commit a window high-water mark that never falls.
+ *   Overlapping calls also share their greatest observed window until all of
+ *   them settle, so a rollback cannot select an earlier active window key.
  * - capacity is fail-closed: a new client is denied while the map is full.
  *   Evicting an incumbent would drop its high-water mark and reopen the exact
  *   rollback bypass this class exists to prevent (same reasoning as PR #151).
@@ -26,6 +26,10 @@ export class EdgeRateThrottler {
   private windowMs: number;
   private highWaterByClient = new Map<string, number>();
   private inFlightNewClients = new Map<string, number>();
+  private inFlightWindowsByClient = new Map<
+    string,
+    { peakWindow: number; pending: number }
+  >();
   private readonly maxTrackedClients: number;
 
   constructor(
@@ -78,8 +82,17 @@ export class EdgeRateThrottler {
       );
       reservedNew = true;
     }
-    const window =
-      previous === undefined ? wallWindow : Math.max(wallWindow, previous);
+    const active = this.inFlightWindowsByClient.get(clientId);
+    const window = Math.max(
+      wallWindow,
+      previous ?? wallWindow,
+      active?.peakWindow ?? wallWindow,
+    );
+    // 后端响应未返回也属于在途观察；同客户端的后续请求不能退回另一个窗口键。
+    this.inFlightWindowsByClient.set(clientId, {
+      peakWindow: window,
+      pending: (active?.pending ?? 0) + 1,
+    });
 
     const key = ["ratelimit", this.windowSeconds, window, clientId].join(":");
     try {
@@ -98,6 +111,12 @@ export class EdgeRateThrottler {
         remaining: Math.max(0, this.maxRequests - count),
       };
     } finally {
+      // 整组重叠调用结束才释放临时峰值，包含抛错或返回无效计数的路径。
+      const active = this.inFlightWindowsByClient.get(clientId);
+      if (active) {
+        active.pending -= 1;
+        if (active.pending === 0) this.inFlightWindowsByClient.delete(clientId);
+      }
       if (reservedNew) {
         const pending = this.inFlightNewClients.get(clientId);
         if (pending !== undefined) {
