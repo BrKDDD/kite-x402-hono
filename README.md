@@ -421,6 +421,16 @@ deadlines remain inclusive. This is local retention bookkeeping, not a trusted
 elapsed-time source: unobserved corrections, forward jumps and process restarts
 remain outside its guarantee. The default proxy does not install this utility.
 
+The optional `WebhookDispatcher` derives event ID/type headers from the exact
+serialized envelope covered by its HMAC. It rejects malformed routing metadata
+and event IDs that HTTP headers would alter or reject, before signing or delivery.
+Custom serializers and mutable getters therefore cannot make routing headers
+describe a different event from the signed body. The original body bytes, HMAC
+algorithm, timeout validation and response cleanup policy are preserved. Receivers
+must still authenticate the body before using its fields; notification failure
+does not prove settlement failure or authorize another payment. This utility does
+not add retries or install webhooks on the default proxy.
+
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
 The optional `TrafficShaper` rejects queued work at or past its `queueTimeoutMs` deadline, even if the timer callback is delayed. The timeout applies only while waiting for a slot. Set it to `0` to disable it.
