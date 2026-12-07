@@ -334,6 +334,13 @@ proxies real HTTP requests. Fixtures are clearly labeled and are **not valid
 signatures or evidence of on-chain payment**. CI publishes coverage, JUnit and
 the installable package artifact, and tests installing that artifact separately.
 
+Default-facilitator contract tests also keep the real HTTP client and SDK JSON
+validation in the gateway path while replacing only its HTTP transport. They
+check that malformed verification cannot reach the upstream, malformed
+settlement cannot release protected data, and valid boolean success/refusal
+responses retain their ordering. These regressions preserve an existing SDK
+safety boundary; they do not report a new payment-verification vulnerability.
+
 For real paid acceptance, deploy a public HTTPS origin, replace PAY_TO, use a
 Kite Passport sandbox session with testnet pieUSD, and retain the real response
 and transaction hash. Follow the current Passport CLI documentation because its
