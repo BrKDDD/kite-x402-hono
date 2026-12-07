@@ -710,3 +710,13 @@ and emits the same frozen copy, preserving existing enumerable extra fields.
 An invalid own value still shadows an inherited value and is rejected. This is
 a synchronous in-process notification utility: listener errors propagate, and
 receiving an event does not authenticate a payment or prove chain settlement.
+
+### CLI rejection test isolation
+
+The twelve invalid challenge argument variants run as individually named tests,
+each retaining Bun's default test deadline and the existing four-second child
+process limit. This avoids charging twelve sequential Windows process startups
+to one five-second test budget. Each variant keeps its own localhost request
+counter, cleanup and error/privacy assertions. This changes test organization,
+not CLI behavior or the number of argument scenarios; the former aggregate test
+becomes twelve test results, rather than eleven new behavior cases.
