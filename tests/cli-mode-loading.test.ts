@@ -34,6 +34,12 @@ beforeAll(() => {
     join(fixture, "app.ts"),
     'throw new Error("server module must remain unloaded"); export const createApp = () => {};',
   );
+  writeFileSync(join(fixture, "SECRET-invalid.json"), "SECRET invalid");
+  writeFileSync(
+    join(fixture, "SECRET-big.json"),
+    '"' + "中".repeat(6000) + '"',
+  );
+  writeFileSync(join(fixture, "SECRET-utf8.json"), Buffer.from([34, 255, 34]));
 });
 afterAll(() => {
   const target = resolve(fixture);
@@ -179,47 +185,43 @@ test("CLI sends exact JSON POST, preserves GET and bodyless POST, and redacts re
   }
 });
 
-test("CLI rejects bad methods, files and ambiguous options without HTTP or sensitive errors", async () => {
-  let calls = 0;
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () => {
-      calls++;
-      return new Response();
-    },
-  });
-  writeFileSync(join(fixture, "SECRET-invalid.json"), "SECRET invalid");
-  writeFileSync(
-    join(fixture, "SECRET-big.json"),
-    '"' + "中".repeat(6000) + '"',
-  );
-  writeFileSync(join(fixture, "SECRET-utf8.json"), Buffer.from([34, 255, 34]));
-  try {
-    const variants = [
-      ["--method"],
-      ["--method", "--json"],
-      ["--method", "put"],
-      ["--method", "POST", "--method", "GET"],
-      ["--body-file", "SECRET-missing.json"],
-      ["--method", "POST", "--body-file"],
-      [
-        "--method",
-        "POST",
-        "--body-file",
-        "SECRET-invalid.json",
-        "--body-file",
-        "SECRET-invalid.json",
-      ],
-      ...[
-        "SECRET-invalid.json",
-        "SECRET-big.json",
-        "SECRET-utf8.json",
-        "SECRET-missing.json",
-        ".",
-      ].map((path) => ["--method", "POST", "--body-file", path]),
-    ];
-    for (const extra of variants) {
+const invalidChallengeVariants = [
+  ["--method"],
+  ["--method", "--json"],
+  ["--method", "put"],
+  ["--method", "POST", "--method", "GET"],
+  ["--body-file", "SECRET-missing.json"],
+  ["--method", "POST", "--body-file"],
+  [
+    "--method",
+    "POST",
+    "--body-file",
+    "SECRET-invalid.json",
+    "--body-file",
+    "SECRET-invalid.json",
+  ],
+  ...[
+    "SECRET-invalid.json",
+    "SECRET-big.json",
+    "SECRET-utf8.json",
+    "SECRET-missing.json",
+    ".",
+  ].map((path) => ["--method", "POST", "--body-file", path]),
+];
+
+// 每组参数独立使用默认测试预算；不改变run()现有4秒子进程上界或任何错误/隐私断言。
+for (const [index, extra] of invalidChallengeVariants.entries()) {
+  test(`CLI rejects invalid challenge argument case ${index + 1} without HTTP or sensitive errors`, async () => {
+    let calls = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => {
+        calls++;
+        return new Response();
+      },
+    });
+    try {
       const result = await run([
         ...challengeArgs(server.url.href),
         ...extra,
@@ -229,12 +231,12 @@ test("CLI rejects bad methods, files and ambiguous options without HTTP or sensi
       expect(JSON.parse(result.stdout).ok).toBe(false);
       expect(result.stdout + result.stderr).not.toContain("SECRET");
       expect(result.stderr).toBe("");
+      expect(calls).toBe(0);
+    } finally {
+      await server.stop(true);
     }
-    expect(calls).toBe(0);
-  } finally {
-    await server.stop(true);
-  }
-});
+  });
+}
 
 test("POST options cannot silently enter other modes or start the server", async () => {
   for (const mode of [

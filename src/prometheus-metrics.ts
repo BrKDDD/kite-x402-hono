@@ -28,6 +28,9 @@ export class PrometheusMetricsExporter {
   }
 
   public incPaymentVerified(success: boolean): void {
+    // 外部JSON的字符串或对象真值不能代替明确结果，校验失败时不增加观测次数。
+    if (typeof success !== "boolean")
+      throw new TypeError("Verification result must be a boolean");
     this.paymentsVerified += 1;
     if (!success) {
       this.verifyFailures += 1;
@@ -38,6 +41,9 @@ export class PrometheusMetricsExporter {
     if (typeof amountAtomic !== "bigint")
       throw new TypeError("Settled volume must be a bigint");
     if (amountAtomic < 0n) throw new Error("Negative settled volume");
+    // 金额与结果都合法后才能改计数，避免异常结果污染成功数、失败数或累计量。
+    if (typeof success !== "boolean")
+      throw new TypeError("Settlement result must be a boolean");
     if (success) {
       this.paymentsSettled += 1;
       this.settledVolume += amountAtomic;

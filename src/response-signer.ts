@@ -27,6 +27,10 @@ function isHttpStatusCode(status: number): boolean {
 const isReceiptIdentifier = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_.:~-]{1,256}$/.test(value);
 
+// 签发和时效检查使用同一毫秒时间范围，避免NaN让未来/过期比较同时失效。
+const isReceiptTimestamp = (value: number): boolean =>
+  Number.isSafeInteger(value) && value >= 0;
+
 export class ResponseSigner {
   private secret: string;
   private keyId: string;
@@ -69,6 +73,8 @@ export class ResponseSigner {
     if (!isReceiptIdentifier(paymentTxHash) || !isReceiptIdentifier(requestId))
       throw new Error("Invalid receipt identifier");
     const timestampMs = Date.now();
+    if (!isReceiptTimestamp(timestampMs))
+      throw new Error("Invalid receipt clock");
     const bodyHash = this.hashContent(responseBody);
     const signature = this.mac(
       paymentTxHash,
@@ -119,8 +125,8 @@ export class ResponseSigner {
       !isHttpStatusCode(snapshot.statusCode) ||
       !Number.isFinite(maxAgeMs) ||
       maxAgeMs < 0 ||
-      !Number.isSafeInteger(snapshot.timestampMs) ||
-      snapshot.timestampMs < 0 ||
+      !isReceiptTimestamp(now) ||
+      !isReceiptTimestamp(snapshot.timestampMs) ||
       snapshot.timestampMs > now ||
       now - snapshot.timestampMs > maxAgeMs
     ) {
