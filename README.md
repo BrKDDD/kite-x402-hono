@@ -443,6 +443,16 @@ records remain in-memory bookkeeping, not independent proof of chain settlement.
 
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
 
+### Optional receipt archive amount bounds
+
+`ReceiptStore.saveReceipt` retains its bigint-only input contract. Each
+`amountAtomic` must be a nonnegative uint256, including zero and `2^256 - 1`;
+invalid values are rejected before cleanup, overwrite or capacity eviction.
+`getPayerVolume` still sums valid receipts with arbitrary-precision bigint, so a
+total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
+lookup and owned snapshots remain unchanged. This optional in-memory archive
+stores caller-provided metadata; it does not verify a payment or prove settlement.
+
 ### Offline configuration preflight
 
 Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bun loads your local `.env`), or `bun dist/cli.js --check-config --json` after building. When using a package release that includes this feature, use `bunx kite-x402-hono --check-config`. Exit code 0 means the startup configuration is accepted; 1 means invalid configuration. Warnings do not change the exit code.
