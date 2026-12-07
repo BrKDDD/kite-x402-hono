@@ -219,6 +219,7 @@ export function createApp(
     );
   }
   let active = 0;
+  let peakActive = 0;
   const metrics = {
     total: 0,
     successful: 0,
@@ -255,6 +256,7 @@ export function createApp(
       return c.json({ error: "service_busy" }, 503);
     }
     active++;
+    peakActive = Math.max(peakActive, active);
     try {
       await next();
     } finally {
@@ -436,6 +438,7 @@ export function createApp(
         capacity: {
           limit: capacity,
           active,
+          peak_active: peakActive,
         },
         traffic: {
           total: metrics.total,

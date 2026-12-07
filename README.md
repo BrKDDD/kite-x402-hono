@@ -364,6 +364,8 @@ wrapper/configuration/test work is distinguished from upstream SDK functionality
 
 `/stats` and `/metrics` are public, process-local diagnostics and reset on restart. Restrict them at your ingress if traffic or memory data should be private. `successful` counts final 2xx responses after payment middleware completes.
 
+On `/stats`, `capacity.active` counts the `/v1/*` requests currently holding a concurrency slot. `capacity.peak_active` is the highest such count since this app instance started. Check the peak after a burst to see how close admitted requests came to `capacity.limit`. Requests rejected at capacity contribute to `traffic.busy`.
+
 Applications using the standalone `PrometheusMetricsExporter` can call
 `observeLatency(milliseconds)` for each facilitator operation and expose
 `toPrometheusString()` on their own scrape endpoint. To compute mean duration
