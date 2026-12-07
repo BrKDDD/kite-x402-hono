@@ -104,6 +104,44 @@ test("operational warnings do not turn valid configuration into an error", () =>
   ]);
 });
 
+test("preflight warns about logging fallbacks without echoing the configured values", () => {
+  const env = { ...valid, LOG_FORMAT: "unexpected-format", LOG_ENABLED: "off" };
+  expect(loadConfig(env)).toMatchObject({
+    logFormat: "json",
+    logEnabled: true,
+  });
+  const report = checkConfig(env);
+  expect(report.ok).toBe(true);
+  expect(report.errors).toEqual([]);
+  expect(report.warnings.map((warning) => warning.field)).toEqual([
+    "LOG_FORMAT",
+    "LOG_ENABLED",
+  ]);
+  const output = formatConfigPreflight(report);
+  expect(output).toContain("startup uses json");
+  expect(output).toContain("startup leaves access logging enabled");
+  expect(JSON.stringify(report)).not.toContain("unexpected-format");
+  expect(output).not.toContain("unexpected-format");
+});
+
+test.each([
+  [undefined, undefined],
+  ["  ", ""],
+  [" json ", " true "],
+  [" dev ", " false "],
+])(
+  "preflight does not warn for supported or unset log settings",
+  (format, enabled) => {
+    const report = checkConfig({
+      ...valid,
+      LOG_FORMAT: format,
+      LOG_ENABLED: enabled,
+    });
+    expect(report.ok).toBe(true);
+    expect(report.warnings).toEqual([]);
+  },
+);
+
 test("CLI exits without opening a port or contacting the facilitator", async () => {
   // 子进程需要系统路径；URL pathname 会保留空格编码和 Windows 盘符前缀。
   const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));

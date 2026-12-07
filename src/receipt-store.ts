@@ -3,11 +3,14 @@
  * Persists settled payment proofs and facilitates audit lookups by txHash or payer address.
  */
 
+import { tryParseAtomicAmount } from "./amount.js";
+
 export interface StoredReceipt {
   txHash: string;
   requestId: string;
   payerAddress: string;
   recipientAddress: string;
+  /** 单笔最小单位金额须为非负uint256；付款人累计量可以超过单笔上限。 */
   amountAtomic: bigint;
   network: string;
   timestampMs: number;
@@ -142,7 +145,8 @@ export class ReceiptStore {
       snapshot.payerAddress.length === 0 ||
       !Number.isFinite(snapshot.timestampMs) ||
       typeof snapshot.amountAtomic !== "bigint" ||
-      snapshot.amountAtomic < 0n
+      // 校验单笔金额后才能清理、覆盖或淘汰，避免非法回执改变已有审计记录。
+      tryParseAtomicAmount(snapshot.amountAtomic) === null
     ) {
       throw new Error("Invalid receipt");
     }

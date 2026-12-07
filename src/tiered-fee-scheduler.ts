@@ -42,6 +42,7 @@ export const DEFAULT_FEE_TIERS: FeeTier[] = [
 export class TieredFeeScheduler {
   private tiers: FeeTier[];
   private epochTtlMs: number;
+  // 按最近成功记账的单调时间排列；读取不续期，更新客户时移动到末尾。
   private clientVolumes: Map<string, ClientVolumeRecord> = new Map();
   private lastObservedNow = Number.NEGATIVE_INFINITY;
 
@@ -94,9 +95,11 @@ export class TieredFeeScheduler {
       throw new Error("Settled amount must be a bigint");
     if (settledAmountAtomic < 0n) throw new Error("Negative settled amount");
     const now = this.currentNow();
-    for (const [id, r] of this.clientVolumes)
-      if (now - r.lastUpdatedMs > this.epochTtlMs)
-        this.clientVolumes.delete(id);
+    for (const [id, r] of this.clientVolumes) {
+      // 最旧记录仍存活时，其后也都未过期；沿用原减法和严格大于的边界。
+      if (!(now - r.lastUpdatedMs > this.epochTtlMs)) break;
+      this.clientVolumes.delete(id);
+    }
     if (!this.clientVolumes.has(key) && this.clientVolumes.size >= 10000)
       throw new Error("Client capacity reached");
     let record = this.clientVolumes.get(key);
@@ -114,6 +117,8 @@ export class TieredFeeScheduler {
       record.lastUpdatedMs = now;
     }
 
+    // currentNow不会倒退；先移除旧位置，保证更新后的时间与Map顺序始终一致。
+    this.clientVolumes.delete(key);
     this.clientVolumes.set(key, record);
     return { ...record };
   }

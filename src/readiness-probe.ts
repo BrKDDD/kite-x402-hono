@@ -7,6 +7,7 @@
 export interface ProbeTarget {
   name: string;
   url: string;
+  /** 请求截止毫秒，须为有限正数且不超过2147483647，避免定时器溢出。 */
   timeoutMs?: number;
 }
 
@@ -28,7 +29,7 @@ export interface ReadinessSnapshot {
 export interface ReadinessProbeOptions {
   /** How long to cache probe results in milliseconds to prevent hammering remotes. Default: 5,000ms */
   cacheTtlMs?: number;
-  /** Request timeout for individual target probes in milliseconds. Default: 3,000ms */
+  /** Request timeout in milliseconds: positive and at most 2,147,483,647. Default: 3,000ms. */
   timeoutMs?: number;
 }
 
@@ -42,17 +43,20 @@ export class ReadinessProbe {
   private targetRevision = 0;
 
   constructor(options: ReadinessProbeOptions = {}) {
-    for (const n of [options.cacheTtlMs ?? 5000, options.timeoutMs ?? 3000])
+    const timeoutMs = options.timeoutMs ?? 3000;
+    for (const n of [options.cacheTtlMs ?? 5000, timeoutMs])
       if (!Number.isFinite(n) || n <= 0)
         throw new Error("Invalid probe limits");
+    // 缓存TTL仅做时间差比较；只有实际交给setTimeout的请求截止需要此上界。
+    if (timeoutMs > 2_147_483_647) throw new Error("Invalid probe limits");
     this.cacheTtlMs = options.cacheTtlMs ?? 5_000;
-    this.defaultTimeoutMs = options.timeoutMs ?? 3_000;
+    this.defaultTimeoutMs = timeoutMs;
   }
 
   addTarget(target: ProbeTarget): this {
     const snapshot = { ...target };
     const timeout = snapshot.timeoutMs ?? this.defaultTimeoutMs;
-    if (!Number.isFinite(timeout) || timeout <= 0)
+    if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2_147_483_647)
       throw new Error("Invalid target timeout");
     if (this.targets.some((existing) => existing.name === snapshot.name))
       throw new Error("Duplicate readiness target name");
@@ -66,7 +70,8 @@ export class ReadinessProbe {
 
   private async probeTarget(target: ProbeTarget): Promise<TargetHealth> {
     const timeout = target.timeoutMs ?? this.defaultTimeoutMs;
-    const start = Date.now();
+    // 耗时不使用可被系统校时调整的墙上时钟；快照timestamp仍保留Unix时间语义。
+    const start = performance.now();
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
@@ -85,7 +90,7 @@ export class ReadinessProbe {
         });
       }
       void response.body?.cancel().catch(() => {});
-      const latencyMs = Date.now() - start;
+      const latencyMs = performance.now() - start;
 
       // Status codes < 500 indicate the service is responsive (even 402/404 proves connectivity)
       const healthy = response.status < 500;
@@ -99,7 +104,7 @@ export class ReadinessProbe {
       return {
         name: target.name,
         healthy: false,
-        latencyMs: Date.now() - start,
+        latencyMs: performance.now() - start,
         error: err instanceof Error ? err.message : String(err),
       };
     } finally {
@@ -109,7 +114,14 @@ export class ReadinessProbe {
 
   async check(force: boolean = false): Promise<ReadinessSnapshot> {
     if (this.inFlight) return structuredClone(await this.inFlight);
-    const run = this.checkOnce(force);
+    if (
+      !force &&
+      this.lastSnapshot &&
+      performance.now() - this.cachedAt < this.cacheTtlMs
+    ) {
+      return structuredClone({ ...this.lastSnapshot, cached: true });
+    }
+    const run = this.checkOnce();
     this.inFlight = run;
     try {
       return structuredClone(await run);
@@ -117,21 +129,10 @@ export class ReadinessProbe {
       if (this.inFlight === run) this.inFlight = undefined;
     }
   }
-  private async checkOnce(force: boolean): Promise<ReadinessSnapshot> {
+  private async checkOnce(): Promise<ReadinessSnapshot> {
     const now = Date.now();
     const revision = this.targetRevision;
     const targets = [...this.targets];
-
-    if (
-      !force &&
-      this.lastSnapshot &&
-      performance.now() - this.cachedAt < this.cacheTtlMs
-    ) {
-      return {
-        ...this.lastSnapshot,
-        cached: true,
-      };
-    }
 
     const results = await Promise.all(targets.map((t) => this.probeTarget(t)));
     // Preserve reserved target names as ordinary data keys.

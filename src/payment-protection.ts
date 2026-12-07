@@ -96,7 +96,8 @@ export function createPaymentProtection(
 
   async function run(c: Context, next: () => Promise<Response | void>) {
     const rawKey = c.req.header("idempotency-key");
-    if (rawKey && !cache.validateKey(rawKey))
+    // 显式空字段也须校验；只有真正未传键时才允许不启用可选重放缓存。
+    if (rawKey !== undefined && !cache.validateKey(rawKey))
       return c.json({ error: "invalid_idempotency_key" }, 400);
     const signature =
       c.req.header("payment-signature") ?? c.req.header("x-payment");

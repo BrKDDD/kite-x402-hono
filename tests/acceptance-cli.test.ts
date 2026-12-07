@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runLocalAcceptance } from "../src/local-acceptance.js";
+import { runDeliveryAcceptance } from "../src/delivery-acceptance.js";
 
 function runCli(name: string, ...args: string[]) {
   const entrypoint = fileURLToPath(
@@ -35,3 +40,57 @@ test.each([
     );
   },
 );
+
+test("the report CLI summarizes saved assertions and preserves their verdict", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "kite-acceptance-"));
+  try {
+    const localPath = join(directory, "local.json");
+    const deliveryPath = join(directory, "delivery.json");
+    const [local, delivery] = await Promise.all([
+      runLocalAcceptance(),
+      runDeliveryAcceptance(),
+    ]);
+    await Bun.write(localPath, JSON.stringify(local));
+    await Bun.write(deliveryPath, JSON.stringify(delivery));
+    const args = ["--from-reports", localPath, deliveryPath];
+    const success = runCli("acceptance-report", ...args);
+    expect(success.exitCode).toBe(0);
+    expect(success.stdout.toString()).toContain("Result: PASS");
+
+    const failing = "valid_configuration";
+    await Bun.write(
+      localPath,
+      JSON.stringify({
+        ...local,
+        checks: local.checks.map((c) =>
+          c.name === failing ? { ...c, ok: false } : c,
+        ),
+      }),
+    );
+    const failure = runCli("acceptance-report", ...args, "--json");
+    const summary = JSON.parse(failure.stdout.toString());
+    expect(failure.exitCode).toBe(1);
+    expect(summary.suites).toEqual({ diagnostics: false, delivery: true });
+    expect(summary.checks).toContainEqual({
+      suite: "diagnostics",
+      name: failing,
+      ok: false,
+      reason: "assertion_failed",
+    });
+
+    await Bun.write(deliveryPath, "incomplete JSON");
+    const malformed = runCli("acceptance-report", ...args);
+    expect(malformed.exitCode).toBe(1);
+    expect(malformed.stderr.toString()).toContain("Could not read");
+    expect(malformed.stdout.toString()).toBe("");
+    const missingArgument = runCli(
+      "acceptance-report",
+      "--from-reports",
+      localPath,
+    );
+    expect(missingArgument.exitCode).toBe(1);
+    expect(missingArgument.stderr.toString()).toContain("Usage:");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 15000);

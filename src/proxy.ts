@@ -131,6 +131,14 @@ export async function readLimited(
   return output;
 }
 
+function cancelResponseBody(response: Response): void {
+  try {
+    void response.body?.cancel()?.catch(() => {});
+  } catch {
+    /* best effort */
+  }
+}
+
 export async function proxy(
   request: Request,
   config: Config,
@@ -185,15 +193,58 @@ export async function proxy(
   if (request.signal.aborted) controller.abort();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
   try {
-    const upstream = await fetchUpstream(
-      new Request(target, {
-        method: request.method,
-        headers,
-        ...(body ? { body } : {}),
-        signal: controller.signal,
-        redirect: "manual",
-      }),
+    // A pre-aborted caller must not reach a custom transport: admission can have
+    // side effects even when the returned promise observes the abort signal.
+    if (controller.signal.aborted)
+      return Response.json(
+        { error: "upstream_timeout_or_abort" },
+        { status: 504 },
+      );
+
+    const ABORTED = Symbol("aborted");
+    let stopWaitingForAbort = () => {};
+    const aborted = new Promise<typeof ABORTED>((resolve) => {
+      const onControllerAbort = () => resolve(ABORTED);
+      controller.signal.addEventListener("abort", onControllerAbort, {
+        once: true,
+      });
+      stopWaitingForAbort = () =>
+        controller.signal.removeEventListener("abort", onControllerAbort);
+    });
+    const upstreamPromise = Promise.resolve(
+      fetchUpstream(
+        new Request(target, {
+          method: request.method,
+          headers,
+          ...(body ? { body } : {}),
+          signal: controller.signal,
+          redirect: "manual",
+        }),
+      ),
     );
+    let upstream: Response;
+    try {
+      const settled = await Promise.race([
+        upstreamPromise.then((value) => ({
+          kind: "response" as const,
+          value,
+        })),
+        aborted.then(() => ({ kind: "aborted" as const })),
+      ]);
+      if (settled.kind === "aborted") {
+        // The transport is not required to honour its signal. If it eventually
+        // settles, cancel a late body and observe a late rejection so neither
+        // leaks into the gateway response or the process.
+        void upstreamPromise.then(cancelResponseBody, () => {});
+        return Response.json(
+          { error: "upstream_timeout_or_abort" },
+          { status: 504 },
+        );
+      }
+      upstream = settled.value;
+    } finally {
+      stopWaitingForAbort();
+    }
     // Only 304 is a supported non-2xx success; refuse other 3xx without settlement.
     // Never follow redirects with the injected credential.
     if (
@@ -201,11 +252,7 @@ export async function proxy(
       upstream.status < 400 &&
       upstream.status !== 304
     ) {
-      try {
-        void upstream.body?.cancel()?.catch(() => {});
-      } catch {
-        /* best effort */
-      }
+      cancelResponseBody(upstream);
       return Response.json(
         { error: "upstream_redirect_refused" },
         { status: 502 },

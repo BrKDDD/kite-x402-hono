@@ -41,6 +41,29 @@ export class WebhookDispatcher {
         throw new Error("Invalid webhook timeout");
       }
       const serialized = JSON.stringify(event);
+      // 路由和去重元数据必须来自签名覆盖的正文，不能再次读取可变调用方对象。
+      const envelope: unknown = JSON.parse(serialized);
+      if (!envelope || typeof envelope !== "object" || Array.isArray(envelope))
+        throw new Error("Invalid webhook event envelope");
+      const { id, eventType } = envelope as Record<string, unknown>;
+      if (
+        typeof id !== "string" ||
+        !id ||
+        typeof eventType !== "string" ||
+        !["payment.verified", "payment.settled", "payment.failed"].includes(
+          eventType,
+        )
+      )
+        throw new Error("Invalid webhook event envelope");
+      let headerId: string | null = null;
+      try {
+        headerId = new Headers({ "X-Kite-Event-Id": id }).get(
+          "X-Kite-Event-Id",
+        );
+      } catch {
+        // 无法表示为HTTP头的值统一在发送前拒绝，不暴露原始元数据。
+      }
+      if (headerId !== id) throw new Error("Invalid webhook event envelope");
       const signature = this.signPayload(serialized, endpoint.secret);
       timeout = setTimeout(() => controller.abort(), timeoutMs);
       const resp = await fetchFn(endpoint.url, {
@@ -49,8 +72,8 @@ export class WebhookDispatcher {
         headers: {
           "Content-Type": "application/json",
           "X-Kite-Signature": signature,
-          "X-Kite-Event-Id": event.id,
-          "X-Kite-Event-Type": event.eventType,
+          "X-Kite-Event-Id": id,
+          "X-Kite-Event-Type": eventType,
         },
         body: serialized,
         signal: controller.signal,

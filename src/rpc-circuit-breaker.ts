@@ -80,8 +80,10 @@ export class RpcCircuitBreakerManager {
     if (!ep) return;
 
     if (!Number.isFinite(now)) throw new Error("Invalid circuit breaker clock");
+    // 同一连续失败段不能被较早时间缩短冷却；成功/恢复清零后以新观察重新起算。
+    ep.lastFailureTime =
+      ep.failureCount === 0 ? now : Math.max(ep.lastFailureTime, now);
     ep.failureCount++;
-    ep.lastFailureTime = now;
 
     if (ep.failureCount >= this.config.failureThreshold) {
       ep.isHealthy = false;
