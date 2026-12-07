@@ -45,6 +45,8 @@ facilitator 的 `/supported` 接口，只有当前配置的 Kite 网络、x402 v
 所选网络时，未付款请求会返回带有 x402 v2 `PAYMENT-REQUIRED` 的 402。如果 facilitator
 不可用，会返回 503；未完成付款验证前，代理不会调用上游。
 
+`/stats` 中的 `capacity.active` 表示当前占用并发名额的 `/v1/*` 请求数。`capacity.peak_active` 保存此应用实例启动以来的最高值，方便在流量高峰过后对照 `capacity.limit`。因名额已满被拒绝的请求计入 `traffic.busy`。
+
 示例是本地 echo API，不是已部署的服务，也不构成真实付费调用凭证。Bun 会自动读取
 `.env`；库函数 `loadConfig()` 只读取传入的环境对象。
 
@@ -102,6 +104,11 @@ Bun.serve({ port: config.port, fetch: app.fetch });
 
 除本地开发外，上游和 facilitator 必须使用 HTTPS。示例 `.env` 明确选择 testnet，
 但兼容性默认值仍是 mainnet。本代理不需要钱包私钥。
+
+`UPSTREAM_TIMEOUT_MS` 同样约束等待上游响应头：即使注入的 transport 忽略 abort signal，
+网关也会超时后返回 `504 {"error":"upstream_timeout_or_abort"}`。已中止的付费请求不会调用
+transport；网关返回后迟到的响应体会被尽力取消，迟到的拒绝会被观察并忽略。超时不代表
+上游没有产生副作用。
 
 | 网络   | CAIP-2        | 代币   | 精度 | EIP-712 域                         |
 | ------ | ------------- | ------ | ---- | ---------------------------------- |
@@ -245,11 +252,15 @@ AI 工具参与了开发；BrK 审核并负责此贡献。项目自己的 Wrappe
 
 客户端 IP 默认取连接地址（`TRUST_PROXY_HEADERS=false`），转发头不会改变直连客户端的身份。仅在入口代理替换转发头时启用 `TRUST_PROXY_HEADERS=true`，建议同时配置 `TRUSTED_PROXY_CIDRS`（逗号分隔的 IP/CIDR）；此时从连接端向前解析代理链，到第一个非可信节点停止。未配置可信列表的兼容模式依赖隔离的入口。缺失或非法转发头回退连接地址；日志、防火墙和限流共用此身份。
 
+配置了非空 `TRUSTED_PROXY_CIDRS` 列表，但 `TRUST_PROXY_HEADERS` 关闭或未设置时，离线 `--check-config` 会提示该列表被忽略。仅填写列表不会启用转发头信任。此警告不改变启动策略、不自动启用转发头，也不会使合法配置预检失败；启用前仍须核对入口代理的信任边界。
+
 ### 社区组件审查
 
 下一版本包含的可选组件、安全修正与使用边界见[PR 审查报告](docs/pr-review-2026-11-04.md)。这些工具需要显式接入，不会自动启用动态定价、付款验证缓存、Webhook、会话、分布式限流或响应压缩。默认使用连接 IP；部署在反向代理后时需显式配置可信代理。
 
 PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-review-2026-11-06.md)。新增工具需要显式接入应用。
+
+可选的 `TrafficShaper` 在排队时间达到 `queueTimeoutMs` 时拒绝执行该任务，即使定时器回调延迟也会在出队时检查。超时仅适用于等待执行名额的阶段，设为 `0` 可禁用。
 
 可选组件 `PrometheusMetricsExporter` 的 `incPaymentSettled` 方法要求成功和失败结算均传入非负 `bigint` 金额。金额无效时，方法会在更新任何指标前抛出异常。
 
@@ -271,6 +282,9 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 预检复用 `loadConfig` 的启动校验规则，一次报告多个字段错误。输出仅包含字段名、固定修复提示和 Kite 网络、资产、最小单位价格，不打印密钥、原始 URL 或解析异常内容。未设置的可选字段保持启动默认值，布尔和日志设置沿用原有解释规则。修正错误后再次运行可查看完整摘要和部署警告。代码调用可导入 `checkConfig(env)`、`formatConfigPreflight(report)`。
 
+`LOG_FORMAT` 或 `LOG_ENABLED` 设为不支持的值时，预检会提示启动时分别使用 JSON
+格式或保持访问日志开启。这两条警告不会阻止启动，也不会使预检失败。
+
 这是离线配置检查，不监听端口、不访问上游或支付服务、不验证钱包所有权，也不执行付款。未知或拼错的环境变量名不在检查范围内。服务连通性和真实支付验收需要另行进行。
 
 ### 网关服务探测
@@ -287,6 +301,8 @@ bun dist/cli.js --probe-service https://your-gateway.example --network mainnet -
 此功能发布到 npm 前请使用源码或构建后的命令。该客户端模式不需要 PAY_TO、UPSTREAM_URL；必须明确指定预期网络，支持主网/测试网、链 ID 和 CAIP-2，不可与 `--check-config` 同用。三个检查均通过退出码为 0；检查失败或参数非法为 1。
 
 与通用 ReadinessProbe 的 HTTP 状态探测不同，该工具只请求同一网关的 `/healthz`、`/readyz`、`/.well-known/x402`，校验响应结构、预期 Kite 网络、代币地址/精度及基本支付发现字段。能区分维护模式、支付服务不可用、不支持目标网络，以及连接失败、超时、重定向、HTTP 错误和网络/资产/协议不匹配。发现信息遵循本网关的格式，不代表通用 x402 标准。
+
+使用可选的 `ReadinessProbe` 类时，`check(true)` 会跳过缓存快照。即使另一调用方正在读取缓存，也可以发起强制刷新；刷新期间的并发调用共享同一次实际探测。
 
 三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。库调用 `probeService({ origin, expectedNetwork, timeoutMs })` 可设置 1–300000 毫秒超时。即使注入的 fetch 忽略取消信号，调用方的等待时间仍受该截止时间限制。探测器会尝试取消迟到的响应体，底层 I/O 的终止和资源释放由传输实现负责。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
 

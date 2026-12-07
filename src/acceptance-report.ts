@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { runLocalAcceptance } from "./local-acceptance.js";
 import { runDeliveryAcceptance } from "./delivery-acceptance.js";
 
@@ -161,23 +162,48 @@ export async function runAcceptanceReport(): Promise<AcceptanceEvidence> {
   );
 }
 
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const usage = "Usage: bun dist/acceptance-report.js [--json | --help]";
-  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+async function runCli(args: string[]): Promise<number> {
+  const usage =
+    "Usage: bun dist/acceptance-report.js [--json | --help]\n       bun dist/acceptance-report.js --from-reports LOCAL_JSON DELIVERY_JSON [--json]";
+  const options = args.filter((arg) => arg !== "--json");
+  const fromReports = options[0] === "--from-reports";
+  if (
+    fromReports
+      ? options.length !== 3 ||
+        options.slice(1).some((path) => !path || path.startsWith("--"))
+      : options.some((arg) => arg !== "--help")
+  ) {
     console.error(usage);
-    process.exitCode = 1;
-  } else if (args.includes("--help")) {
-    console.log(
-      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--json  Print the summary as JSON instead.`,
-    );
-  } else {
-    const report = await runAcceptanceReport();
-    console.log(
-      args.includes("--json")
-        ? JSON.stringify(report)
-        : formatAcceptanceEvidence(report),
-    );
-    process.exitCode = report.ok ? 0 : 1;
+    return 1;
   }
+  if (args.includes("--help")) {
+    console.log(
+      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again.\n--json  Print the summary as JSON instead.`,
+    );
+    return 0;
+  }
+  let report: AcceptanceEvidence;
+  if (fromReports) {
+    try {
+      const [local, delivery] = await Promise.all(
+        options
+          .slice(1)
+          .map(async (path) => JSON.parse(await readFile(path, "utf8"))),
+      );
+      report = summarizeAcceptance(local, delivery);
+    } catch {
+      console.error("Could not read the saved acceptance reports as JSON.");
+      return 1;
+    }
+  } else {
+    report = await runAcceptanceReport();
+  }
+  console.log(
+    args.includes("--json")
+      ? JSON.stringify(report)
+      : formatAcceptanceEvidence(report),
+  );
+  return report.ok ? 0 : 1;
 }
+
+if (import.meta.main) process.exitCode = await runCli(process.argv.slice(2));

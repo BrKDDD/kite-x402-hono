@@ -20,6 +20,17 @@ alone does not imply success. The summary must have `ok: true` and 21 passing
 checks and `schemaVersion: 2`. Preserve the exact source commit (`git rev-parse HEAD`) separately.
 两次摘要命令各自重新验收；文件存在不代表成功，需检查退出码、ok 和 21 项检查，并另存源码提交 SHA。
 
+To reproduce the summary for a particular CI run, download the
+`test-and-package-evidence` artifact and pass its two detailed reports to the
+built CLI. Both formats then describe the same captured assertions, including
+any failures.
+要复核某次 CI 验收，下载该次产物并读取以下两份报告，可得到同一组断言的 Markdown 或 JSON 摘要。
+
+```sh
+bun dist/acceptance-report.js --from-reports reports/local-acceptance.json reports/delivery-acceptance.json
+bun dist/acceptance-report.js --from-reports reports/local-acceptance.json reports/delivery-acceptance.json --json
+```
+
 ## What each command establishes / 每条命令证明什么
 
 | Command                                                                           | Evidence / 证据                                                      | Boundary / 边界                                                            |

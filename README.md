@@ -158,6 +158,12 @@ Compatibility notes:
   client disconnects or stalls while streaming upload chunks, the body reader aborts
   promptly with `408 Request Timeout` (`{"error":"request_timeout_or_abort"}`) and cleans up
   stream locks and timer handles without contacting upstream.
+- Waiting for upstream response headers is also bounded by `UPSTREAM_TIMEOUT_MS`,
+  even when an injected transport ignores its abort signal. A pre-aborted paid
+  request never calls the transport; after the gateway returns
+  `504 {"error":"upstream_timeout_or_abort"}`, a late response body is cancelled
+  on a best-effort basis and a late rejection is observed. A timeout does not
+  prove that an upstream side effect did not occur.
 - Upstream actions happen before settlement. For non-idempotent POST operations,
   settlement failure does not undo the upstream action. Use an upstream with
   idempotency support; the wrapper does not provide exactly-once execution.
@@ -187,6 +193,15 @@ Compatibility notes:
 
 Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
 
+The nonce guard clamps valid clock observations across reads and writes. A
+backward wall-clock correction before settlement cannot start consumed retention
+before a time the guard already observed, or revive an observed expired state.
+`clear()` removes records while retaining this clock baseline. Exact-deadline
+expiry, owner isolation, and finite fractional/negative test clocks remain
+supported. This is conservative wall-clock handling, not a trusted elapsed-time
+source: forward jumps can still expire retention, and the guard neither replaces
+on-chain nonce checks nor guarantees exactly-once upstream execution.
+
 Reaching `maxEntries` reclaims lapsed records before the guard acts on the count,
 so a settled nonce is recorded rather than dropped, and a payment whose only
 obstacle is an unreclaimed slot is admitted. Expired records are swept at most once
@@ -208,6 +223,11 @@ attempt. A matching retry returns the cached response and payment receipt with
 `Idempotent-Replayed: true` without verification, another upstream call or another
 settlement, including when an injected `PaymentNonceReplayGuard` is enabled.
 
+Omit the header for an ordinary paid request without replay caching. A supplied
+empty or whitespace-only key is invalid: it returns
+`400 {"error":"invalid_idempotency_key"}` before payment verification, forwarding
+or settlement.
+
 A key alone cannot retrieve paid data: missing or invalid payment still returns 402. Different payment credentials have independent cache entries. Reusing the
 same credential and key with different request content, or while the original
 request is still running, returns `409 {"error":"idempotency_conflict"}`. Cache
@@ -221,6 +241,13 @@ expiration, upstream errors and failed or indeterminate settlements do not give
 an exactly-once guarantee. Keep upstream idempotency and reconcile uncertain
 charges before retrying. This changes the earlier behavior that allowed a user
 key without the original payment credential to retrieve a cached result.
+
+Run `bun test tests/idempotency-model.test.ts` for deterministic public-API
+state-machine coverage. Nine seeded traces execute 18,432 actions against an
+independent scan-based model, comparing expiry, admission, completion ordering,
+fingerprints, byte budgets and caller-owned response data. The test uses explicit
+per-call timestamps, without sleeps or global clock changes. It does not model
+concurrent HTTP delivery or establish an exactly-once payment guarantee.
 
 ### Concurrency admission (added in 0.2.0)
 
@@ -257,6 +284,14 @@ The built-in limiter tracks at most 10,000 client buckets per app instance.
 Requests trigger an idle-bucket sweep at most once per second. Only buckets
 whose tokens have fully refilled are removed, preserving limits for active or
 partially refilled clients while making room for new clients over time.
+
+#### Optional edge limiter concurrency
+
+`EdgeRateThrottler` retains a per-client window high-water mark after a valid backend counter response. Overlapping calls additionally share their greatest observed window until the entire group settles. A clock rollback while an increment is still unresolved therefore uses the same active window key, rather than opening an earlier key with fresh quota. Different clients remain independent.
+
+The temporary state is released when the last overlapping call settles, including backend errors and invalid counters. Failed new clients still release their capacity reservations; existing committed clients are never evicted to admit another identity. Admission, counter validation and remaining-quota calculations otherwise retain their behavior. The backend must still provide atomic increments and correct counter retention. These are local-instance window-selection guarantees, not proof of cross-worker clock agreement or a replacement for a shared backend policy. This optional helper is not installed by `createApp()` automatically.
+
+Run `bun test tests/edge-pending-window.test.ts` for six deterministic regressions. They use an injected clock and an in-memory backend that atomically increments before deferring responses, covering first/tracked clients, overlapping windows, out-of-order completion, client isolation and failure cleanup. No real clock mutation, HTTP, wallet, signing or RPC is used.
 
 ### Facilitator deadlines (added in 0.3.0)
 
@@ -350,6 +385,8 @@ wrapper/configuration/test work is distinguished from upstream SDK functionality
 
 `/stats` and `/metrics` are public, process-local diagnostics and reset on restart. Restrict them at your ingress if traffic or memory data should be private. `successful` counts final 2xx responses after payment middleware completes.
 
+On `/stats`, `capacity.active` counts the `/v1/*` requests currently holding a concurrency slot. `capacity.peak_active` is the highest such count since this app instance started. Check the peak after a burst to see how close admitted requests came to `capacity.limit`. Requests rejected at capacity contribute to `traffic.busy`.
+
 Applications using the standalone `PrometheusMetricsExporter` can call
 `observeLatency(milliseconds)` for each facilitator operation and expose
 `toPrometheusString()` on their own scrape endpoint. To compute mean duration
@@ -369,13 +406,52 @@ Access logs omit query strings, bodies and payment signatures. `clientIp` uses t
 
 Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct clients cannot change their identity with forwarding headers. Enable `TRUST_PROXY_HEADERS=true` only behind an ingress that replaces inbound forwarding headers. Set `TRUSTED_PROXY_CIDRS` (comma-separated IPs or CIDRs) to restrict trusted peers; X-Forwarded-For is then read from right to left until the first untrusted hop. Without that list, the explicit legacy flag trusts forwarding claims and requires an isolated ingress. Missing or malformed claims fall back to the socket peer. Programmatic callers can provide `AppOptions.clientIp`; otherwise they must pass the socket peer as `c.env.clientIp`.
 
+Offline `--check-config` warns when a nonempty `TRUSTED_PROXY_CIDRS` list is configured but `TRUST_PROXY_HEADERS` is disabled or unset. The list alone does not enable forwarding-header trust. This warning does not change startup policy, enable forwarded headers or fail a valid configuration; review the ingress trust boundary before enabling it.
+
 ### Community component review
 
 The next release includes optional library components and security corrections described in [the PR review report](docs/pr-review-2026-11-04.md). Utilities require explicit integration; adding a helper does not automatically enable dynamic prices, cached payment authorization, webhooks, sessions, distributed limiting or response compression. Forwarded client IP headers are disabled by default; configure trusted proxies explicitly when deploying behind an ingress.
 
+The optional `ResponseCacheStore` shares finite, nondecreasing clock observations
+across reads (including misses) and writes. Its `createdAt` and `expiresAt` values
+use that observed clock baseline, which `clear()` retains while removing records.
+Backward wall-clock corrections cannot revive responses already observed expired
+or shorten a newly written TTL. Nonfinite readings are rejected; exact read
+deadlines remain inclusive. This is local retention bookkeeping, not a trusted
+elapsed-time source: unobserved corrections, forward jumps and process restarts
+remain outside its guarantee. The default proxy does not install this utility.
+
+The optional `WebhookDispatcher` derives event ID/type headers from the exact
+serialized envelope covered by its HMAC. It rejects malformed routing metadata
+and event IDs that HTTP headers would alter or reject, before signing or delivery.
+Custom serializers and mutable getters therefore cannot make routing headers
+describe a different event from the signed body. The original body bytes, HMAC
+algorithm, timeout validation and response cleanup policy are preserved. Receivers
+must still authenticate the body before using its fields; notification failure
+does not prove settlement failure or authorize another payment. This utility does
+not add retries or install webhooks on the default proxy.
+
+### Optional tiered-fee volume retention
+
+`TieredFeeScheduler` keeps client volumes in monotonic update order. A successful
+payment moves its client to the end, so later writes reclaim the expired prefix
+and stop at the first live record instead of scanning all retained clients.
+Reads do not renew retention. The strict `now - lastUpdatedMs > epochTtlMs`
+boundary, 10,000-client capacity, discount arithmetic and owned snapshots remain
+unchanged. This optional helper is not installed in the default gateway; local
+microbenchmarks do not describe gateway or on-chain payment throughput.
+
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
+The optional `TrafficShaper` rejects queued work at or past its `queueTimeoutMs` deadline, even if the timer callback is delayed. The timeout applies only while waiting for a slot. Set it to `0` to disable it.
+
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
+
+### Optional rate limiter response compatibility
+
+Both `adaptiveRateLimiter()` and `createRateLimiterMiddleware()` preserve downstream responses with read-only headers, including Node's native `fetch()` and `Response.redirect()` results. They apply the current request's rate-limit headers through Hono after the handler returns, preserving its status, body and unrelated headers. Exhausted clients still receive `429` before the handler runs; quota, identity extraction and refill policies are unchanged.
+
+Run `bun test tests/rate-limiter-immutable.test.ts` for portable read-only-header and quota regressions. After `npm run build`, run `node --test tests/rate-limiter-immutable-node.mjs` on Node.js 22 to exercise native immutable-header guards. Those tests construct redirects without following them and fetch only from temporary loopback servers. They do not perform a real payment or contact an RPC endpoint.
 
 ### Optional structured error handler
 
@@ -395,13 +471,33 @@ Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a U
 
 `ReceiptMemoryCache` stores caller-verified receipts with TTL (milliseconds) and LRU eviction. Both `get` and `has` refresh recency. Inputs/outputs are copied; atomic amounts accept bigint, decimal integer strings, or safe integers (uint256 range). This local cache does not verify payments, provide durable replay protection, or separate chains/assets: callers must scope instances and receipt IDs appropriately. Use the existing `ReceiptStore`/`SettlementReconciler` for indexed receipt queries and reconciliation.
 
+`SettlementReconciler.record()` requires a literal boolean `success` value; strings,
+numbers and objects are rejected before network binding, deduplication or capacity
+eviction. Valid failed receipts keep their permissive amount representation for
+telemetry, and only successful amounts enter the total. These caller-supplied
+records remain in-memory bookkeeping, not independent proof of chain settlement.
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
+
+### Optional receipt archive amount bounds
+
+`ReceiptStore.saveReceipt` retains its bigint-only input contract. Each
+`amountAtomic` must be a nonnegative uint256, including zero and `2^256 - 1`;
+invalid values are rejected before cleanup, overwrite or capacity eviction.
+`getPayerVolume` still sums valid receipts with arbitrary-precision bigint, so a
+total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
+lookup and owned snapshots remain unchanged. This optional in-memory archive
+stores caller-provided metadata; it does not verify a payment or prove settlement.
 
 ### Offline configuration preflight
 
 Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bun loads your local `.env`), or `bun dist/cli.js --check-config --json` after building. When using a package release that includes this feature, use `bunx kite-x402-hono --check-config`. Exit code 0 means the startup configuration is accepted; 1 means invalid configuration. Warnings do not change the exit code.
 
 The check reuses `loadConfig`, aggregates errors across required and optional validated settings, and outputs only field names, fixed guidance and the selected Kite network/asset/atomic price. It never prints credentials, raw URL values or parser exception messages. Unset optional fields retain startup defaults; existing permissive boolean/log settings retain their startup interpretation. Correct invalid fields and rerun to see the combined summary and deployment warnings. Library callers can import `checkConfig(env)` and `formatConfigPreflight(report)`.
+
+If `LOG_FORMAT` or `LOG_ENABLED` is set to an unsupported value, preflight warns
+that startup will use JSON format or leave access logging enabled, respectively.
+These warnings do not stop startup or fail preflight.
 
 This is offline configuration validation only: it does not bind a server port, contact the upstream or facilitator, prove wallet ownership, or execute a payment. It does not detect misspelled/unknown environment keys. Reachability and real payment acceptance require separate checks.
 
@@ -420,9 +516,27 @@ Use source or built commands until a package containing the feature is published
 
 Unlike generic `ReadinessProbe`, which checks transport status for arbitrary targets, this tool reads only `/healthz`, `/readyz` and `/.well-known/x402` on one operator-supplied gateway origin. It verifies HTTP 200 and response shape, expected Kite network, advertised token address/decimals and basic discovery payment fields. Readiness failures distinguish maintenance, facilitator unavailable and network not offered. Other outcomes include unreachable, timeout, redirect, HTTP error, invalid response and network/asset/protocol mismatch. The discovery schema is this wrapper's format, not a universal x402 schema.
 
+For the optional library class `ReadinessProbe`, `check(true)` bypasses a cached snapshot. Concurrent callers share a running probe, including a refresh started while another caller reads the cache.
+
 Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Library callers can use `probeService({ origin, expectedNetwork, timeoutMs })` with a 1–300000 ms timeout, and `formatServiceProbe(report)`. The deadline bounds the caller’s wait even if an injected fetch ignores its abort signal. The probe attempts to cancel a late response body. The transport is responsible for stopping the underlying I/O and releasing its resources. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
 
+When discovery supplies `pricing.usd`, the probe parses it with this wrapper's
+price rules and checks that it represents the same quantity as `atomicAmount`
+for the expected network's token decimals. Malformed or contradictory supplied
+prices report `invalid_response`; omitted USD metadata remains compatible.
+Comparison uses integer token units and does not impose a merchant price or
+recipient policy. Equivalent leading-zero atomic values remain supported.
+
 This tool reports what the gateway advertises; it does not call `/v1/*`, verify wallet ownership, prove upstream readiness or perform settlement. It does not compare price/receiver against a merchant policy. Use only operator-controlled target input; do not expose arbitrary target URLs as a public web service. Health/readiness requests may appear in access logs and readiness can cause the gateway to query its facilitator.
+
+### Optional deep-probe latency
+
+The optional `ReadinessProbe` class measures each target's `latencyMs` with
+monotonic elapsed time, including HEAD-to-GET fallback and transport failures.
+System wall-clock adjustments cannot produce negative or inflated durations.
+Snapshot `timestamp` remains Unix wall time. Cache TTL, concurrent probe sharing,
+target revisions and HTTP transport-health rules are unchanged; these helper
+results do not prove payment verification, settlement or default gateway readiness.
 
 ### Inspect an unpaid payment challenge
 
@@ -596,3 +710,35 @@ do not echo the path or body. These options are only valid in challenge mode.
 POST really sends the body to the target: use only operator-controlled endpoints,
 which may have side effects if payment protection is misconfigured. No signature,
 retry or payment is performed. This feature is Unreleased until separately published.
+
+### Settlement notifications (library)
+
+`SettlementBus.emitSettlement(event)` accepts the declared `payer`, `amount` and
+`txHash` fields through normal JavaScript property lookup, including prototype
+getters and nonenumerable own properties. It snapshots each field once, validates
+and emits the same frozen copy, preserving existing enumerable extra fields.
+An invalid own value still shadows an inherited value and is rejected. This is
+a synchronous in-process notification utility: listener errors propagate, and
+receiving an event does not authenticate a payment or prove chain settlement.
+
+### CLI rejection test isolation
+
+The twelve invalid challenge argument variants run as individually named tests,
+each retaining Bun's default test deadline and the existing four-second child
+process limit. This avoids charging twelve sequential Windows process startups
+to one five-second test budget. Each variant keeps its own localhost request
+counter, cleanup and error/privacy assertions. This changes test organization,
+not CLI behavior or the number of argument scenarios; the former aggregate test
+becomes twelve test results, rather than eleven new behavior cases.
+
+### Optional RPC circuit cooldowns
+
+`RpcCircuitBreakerManager` is an opt-in, in-memory endpoint selector; it does not
+send RPC requests or change `createApp` wiring. Within one endpoint's consecutive
+failure streak, backward timestamp samples cannot shorten the cooldown measured
+from its latest observed failure. Later forward failures still extend that wait.
+Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
+`recordSuccess` or cooldown recovery ends the streak, so a subsequent failure
+starts from its own timestamp; other endpoints retain independent state. Non-finite
+clocks remain invalid. This local rule does not provide monotonic elapsed timing,
+cross-worker coordination or protection from forward wall-clock jumps.

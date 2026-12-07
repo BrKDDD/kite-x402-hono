@@ -219,6 +219,7 @@ export function createApp(
     );
   }
   let active = 0;
+  let peakActive = 0;
   const metrics = {
     total: 0,
     successful: 0,
@@ -255,6 +256,7 @@ export function createApp(
       return c.json({ error: "service_busy" }, 503);
     }
     active++;
+    peakActive = Math.max(peakActive, active);
     try {
       await next();
     } finally {
@@ -267,6 +269,17 @@ export function createApp(
       url: config.facilitatorUrl,
       timeoutMs: facilitatorTimeoutMs,
     });
+  // 仅共享本实例 /readyz 当前在途的能力查询；完成即清除，不缓存结果或合并付款初始化。
+  let readinessQuery: ReturnType<FacilitatorClient["getSupported"]> | undefined;
+  const supportedForReadiness = () => {
+    readinessQuery ??= Promise.resolve()
+      // 保留方法接收者，并让同步抛错也进入原有的503失败边界。
+      .then(() => facilitator.getSupported())
+      .finally(() => {
+        readinessQuery = undefined;
+      });
+    return readinessQuery;
+  };
   const countRequestTooLarge = () => {
     metrics.tooLarge++;
   };
@@ -379,7 +392,7 @@ export function createApp(
     }
     let supported;
     try {
-      supported = await facilitator.getSupported();
+      supported = await supportedForReadiness();
       // 远端 JSON 不受 TypeScript 类型约束；畸形能力数据也属于依赖不可用。
       if (
         !supported ||
@@ -436,6 +449,7 @@ export function createApp(
         capacity: {
           limit: capacity,
           active,
+          peak_active: peakActive,
         },
         traffic: {
           total: metrics.total,
