@@ -109,7 +109,14 @@ export class ReadinessProbe {
 
   async check(force: boolean = false): Promise<ReadinessSnapshot> {
     if (this.inFlight) return structuredClone(await this.inFlight);
-    const run = this.checkOnce(force);
+    if (
+      !force &&
+      this.lastSnapshot &&
+      performance.now() - this.cachedAt < this.cacheTtlMs
+    ) {
+      return structuredClone({ ...this.lastSnapshot, cached: true });
+    }
+    const run = this.checkOnce();
     this.inFlight = run;
     try {
       return structuredClone(await run);
@@ -117,21 +124,10 @@ export class ReadinessProbe {
       if (this.inFlight === run) this.inFlight = undefined;
     }
   }
-  private async checkOnce(force: boolean): Promise<ReadinessSnapshot> {
+  private async checkOnce(): Promise<ReadinessSnapshot> {
     const now = Date.now();
     const revision = this.targetRevision;
     const targets = [...this.targets];
-
-    if (
-      !force &&
-      this.lastSnapshot &&
-      performance.now() - this.cachedAt < this.cacheTtlMs
-    ) {
-      return {
-        ...this.lastSnapshot,
-        cached: true,
-      };
-    }
 
     const results = await Promise.all(targets.map((t) => this.probeTarget(t)));
     // Preserve reserved target names as ordinary data keys.
