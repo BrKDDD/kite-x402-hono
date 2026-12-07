@@ -483,6 +483,15 @@ recipient policy. Equivalent leading-zero atomic values remain supported.
 
 This tool reports what the gateway advertises; it does not call `/v1/*`, verify wallet ownership, prove upstream readiness or perform settlement. It does not compare price/receiver against a merchant policy. Use only operator-controlled target input; do not expose arbitrary target URLs as a public web service. Health/readiness requests may appear in access logs and readiness can cause the gateway to query its facilitator.
 
+### Optional deep-probe latency
+
+The optional `ReadinessProbe` class measures each target's `latencyMs` with
+monotonic elapsed time, including HEAD-to-GET fallback and transport failures.
+System wall-clock adjustments cannot produce negative or inflated durations.
+Snapshot `timestamp` remains Unix wall time. Cache TTL, concurrent probe sharing,
+target revisions and HTTP transport-health rules are unchanged; these helper
+results do not prove payment verification, settlement or default gateway readiness.
+
 ### Inspect an unpaid payment challenge
 
 Use an operator-controlled GET endpoint and an independently known payment policy:

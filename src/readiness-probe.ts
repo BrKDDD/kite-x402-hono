@@ -66,7 +66,8 @@ export class ReadinessProbe {
 
   private async probeTarget(target: ProbeTarget): Promise<TargetHealth> {
     const timeout = target.timeoutMs ?? this.defaultTimeoutMs;
-    const start = Date.now();
+    // 耗时不使用可被系统校时调整的墙上时钟；快照timestamp仍保留Unix时间语义。
+    const start = performance.now();
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
@@ -85,7 +86,7 @@ export class ReadinessProbe {
         });
       }
       void response.body?.cancel().catch(() => {});
-      const latencyMs = Date.now() - start;
+      const latencyMs = performance.now() - start;
 
       // Status codes < 500 indicate the service is responsive (even 402/404 proves connectivity)
       const healthy = response.status < 500;
@@ -99,7 +100,7 @@ export class ReadinessProbe {
       return {
         name: target.name,
         healthy: false,
-        latencyMs: Date.now() - start,
+        latencyMs: performance.now() - start,
         error: err instanceof Error ? err.message : String(err),
       };
     } finally {
