@@ -467,6 +467,13 @@ For the optional library class `ReadinessProbe`, `check(true)` bypasses a cached
 
 Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Library callers can use `probeService({ origin, expectedNetwork, timeoutMs })` with a 1–300000 ms timeout, and `formatServiceProbe(report)`. The deadline bounds the caller’s wait even if an injected fetch ignores its abort signal. The probe attempts to cancel a late response body. The transport is responsible for stopping the underlying I/O and releasing its resources. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
 
+When discovery supplies `pricing.usd`, the probe parses it with this wrapper's
+price rules and checks that it represents the same quantity as `atomicAmount`
+for the expected network's token decimals. Malformed or contradictory supplied
+prices report `invalid_response`; omitted USD metadata remains compatible.
+Comparison uses integer token units and does not impose a merchant price or
+recipient policy. Equivalent leading-zero atomic values remain supported.
+
 This tool reports what the gateway advertises; it does not call `/v1/*`, verify wallet ownership, prove upstream readiness or perform settlement. It does not compare price/receiver against a merchant policy. Use only operator-controlled target input; do not expose arbitrary target URLs as a public web service. Health/readiness requests may appear in access logs and readiness can cause the gateway to query its facilitator.
 
 ### Inspect an unpaid payment challenge
