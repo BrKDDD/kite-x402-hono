@@ -742,3 +742,15 @@ Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
 starts from its own timestamp; other endpoints retain independent state. Non-finite
 clocks remain invalid. This local rule does not provide monotonic elapsed timing,
 cross-worker coordination or protection from forward wall-clock jumps.
+
+### Optional traffic configuration snapshots
+
+`TrafficShaper` reads each supported configuration property once during
+construction, validates that observation and installs the same value. Stateful
+getters cannot replace accepted concurrency, queue depth, priority or waiting
+timeout values with later observations. Invalid earlier fields still fail before
+later properties are consulted; unknown properties are not read. Existing
+defaults, finite priority rules, zero-disabled and fractional waiting timeouts,
+the 2147483647 ms upper bound, and queue ordering/deadlines remain unchanged.
+This optional in-process helper is not automatically installed in the proxy;
+its configuration snapshot does not authenticate a request or payment.
