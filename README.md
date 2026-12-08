@@ -493,6 +493,9 @@ stores caller-provided metadata; it does not verify a payment or prove settlemen
 
 Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bun loads your local `.env`), or `bun dist/cli.js --check-config --json` after building. When using a package release that includes this feature, use `bunx kite-x402-hono --check-config`. Exit code 0 means the startup configuration is accepted; 1 means invalid configuration. Warnings do not change the exit code.
 
+Use `--json` with a diagnostic command. Without one, the CLI exits 1 and writes
+a JSON usage error to stdout instead of starting the gateway.
+
 The check reuses `loadConfig`, aggregates errors across required and optional validated settings, and outputs only field names, fixed guidance and the selected Kite network/asset/atomic price. It never prints credentials, raw URL values or parser exception messages. Unset optional fields retain startup defaults; existing permissive boolean/log settings retain their startup interpretation. Correct invalid fields and rerun to see the combined summary and deployment warnings. Library callers can import `checkConfig(env)` and `formatConfigPreflight(report)`.
 
 If `LOG_FORMAT` or `LOG_ENABLED` is set to an unsupported value, preflight warns

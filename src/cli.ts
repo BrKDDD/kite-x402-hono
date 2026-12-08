@@ -184,9 +184,13 @@ if (unsupportedArgument) {
       : formatConfigPreflight(report),
   );
   process.exitCode = report.ok ? 0 : 1;
-} else if (process.argv.includes("--json")) {
-  console.error(
-    "--json requires --check-config, --probe-service or --check-challenge",
+} else if (args.includes("--json")) {
+  console.log(
+    JSON.stringify({
+      ok: false,
+      error:
+        "--json requires --check-config, --probe-service or --check-challenge",
+    }),
   );
   process.exitCode = 1;
 } else {

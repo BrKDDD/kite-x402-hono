@@ -104,10 +104,15 @@ test("offline preflight does not load the server module", async () => {
   });
   expect(result.stderr).toBe("");
 });
-test("invalid output mode is rejected without loading the server", async () => {
+test("JSON without a diagnostic mode returns a machine-readable usage error without loading the server", async () => {
   const result = await run(["--json"]);
   expect(result.code).toBe(1);
-  expect(result.stderr).toContain("--json requires --check-config");
+  expect(JSON.parse(result.stdout)).toEqual({
+    ok: false,
+    error:
+      "--json requires --check-config, --probe-service or --check-challenge",
+  });
+  expect(result.stderr).toBe("");
 });
 test("incomplete service probe is rejected before loading dependencies", async () => {
   const result = await run([
