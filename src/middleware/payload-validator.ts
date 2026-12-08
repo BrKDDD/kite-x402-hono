@@ -21,11 +21,9 @@ export function validateSettlementPayload(payload: any): {
     errors.push("Payer must be a valid 20-byte EVM hex address");
   }
 
-  if (
-    typeof payload.amount !== "number" ||
-    !Number.isFinite(payload.amount) ||
-    payload.amount <= 0
-  ) {
+  // 同一次金额观察参与所有校验，避免访问器重读拼接出不同金额的验证结果。
+  const amount = payload.amount;
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
     errors.push("Amount must be a positive number");
   }
 
