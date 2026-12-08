@@ -100,12 +100,13 @@ export class ReadinessProbe {
         latencyMs,
         statusCode: response.status,
       };
-    } catch (err) {
+    } catch {
       return {
         name: target.name,
         healthy: false,
         latencyMs: performance.now() - start,
-        error: err instanceof Error ? err.message : String(err),
+        // 异常可能带URL凭据或执行访问器；公共失败证据只投影固定文字。
+        error: "Probe request failed",
       };
     } finally {
       clearTimeout(timer);
