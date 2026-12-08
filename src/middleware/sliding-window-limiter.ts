@@ -50,6 +50,8 @@ export class SlidingWindowLimiter {
 
   public check(key: string): RateLimitResult {
     const now = Date.now();
+    // 清理前先拒绝非有限时间，避免NaN/Infinity擦掉已有身份的限流预算。
+    if (!Number.isFinite(now)) throw new Error("Invalid sliding window clock");
     const cutoff = now - this.windowSizeMs;
     this.reclaimExpired(cutoff);
 
