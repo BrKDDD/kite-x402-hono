@@ -1,6 +1,5 @@
 import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
 import { PaymentNonceReplayGuard } from "./nonce-guard.js";
-import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 
 const scenarios = [
@@ -32,6 +31,8 @@ export interface DeliveryAcceptanceReport {
 
 /** Local synthetic fixtures only. No cryptographic verification or chain calls. */
 export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport> {
+  // 仅实际模拟验收需要网关；帮助和参数错误不应加载支付运行依赖。
+  const { createApp } = await import("./app.js");
   const retries: DeliveryAcceptanceReport["retries"] = [];
   const results: DeliveryAcceptanceReport["scenarios"] = [];
   const cleanupFailures: Scenario[] = [];
