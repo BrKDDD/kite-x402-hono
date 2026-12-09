@@ -126,6 +126,11 @@ Token addresses are pinned in `src/networks.ts` from official Kite template
 revision `893a27509648b660bbba626b0da59619a94f04ab`. Price conversion uses
 integer arithmetic, including for testnet's 18 decimals.
 
+`KITE_NETWORKS` and its two shipped descriptors are read-only at runtime as well
+as in TypeScript. `resolveNetwork` and `loadConfig` keep returning those shared
+descriptors. Copy a descriptor for caller-owned customization; this does not freeze
+your own objects or independently verify network state.
+
 ## Payment and proxy contract
 
 1. No payment or invalid payment: return 402; do not call the upstream.

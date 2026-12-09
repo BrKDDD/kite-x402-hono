@@ -10,24 +10,25 @@ export interface KiteNetwork {
 }
 
 // Network constants follow gokite-ai/kite-x402-services (see NOTICE).
-export const KITE_NETWORKS = {
-  mainnet: {
+// 固定共享默认值的运行时只读边界；调用方自有描述和配置对象仍可独立复制。
+export const KITE_NETWORKS = Object.freeze({
+  mainnet: Object.freeze({
     network: "eip155:2366",
     asset: "0x7aB6f3ed87C42eF0aDb67Ed95090f8bF5240149e",
     symbol: "USDC.e",
     decimals: 6,
     name: "Bridged USDC (Kite AI)",
     version: "2",
-  },
-  testnet: {
+  } as const),
+  testnet: Object.freeze({
     network: "eip155:2368",
     asset: "0x38129cf4CE5E183eFF248F42A7D345Bb1B47621A",
     symbol: "pieUSD",
     decimals: 18,
     name: "pieUSD",
     version: "1",
-  },
-} as const satisfies Record<string, KiteNetwork>;
+  } as const),
+} as const satisfies Record<string, KiteNetwork>);
 
 export function parsePrice(price: string, chain: KiteNetwork): AssetAmount {
   const decimals = chain.decimals;
