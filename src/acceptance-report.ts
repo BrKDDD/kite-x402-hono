@@ -186,9 +186,10 @@ async function runCli(args: string[]): Promise<number> {
   if (fromReports) {
     try {
       const [local, delivery] = await Promise.all(
-        options
-          .slice(1)
-          .map(async (path) => JSON.parse(await readFile(path, "utf8"))),
+        options.slice(1).map(async (path) => {
+          const text = await readFile(path, "utf8");
+          return JSON.parse(text.replace(/^\uFEFF/, ""));
+        }),
       );
       report = summarizeAcceptance(local, delivery);
     } catch {
