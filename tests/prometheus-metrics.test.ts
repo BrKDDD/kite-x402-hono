@@ -38,6 +38,40 @@ describe("PrometheusMetricsExporter", () => {
     expect(cleared).toContain("x402_facilitator_duration_seconds_count 0");
   });
 
+  it("rejects an observation that would overflow accumulated latency", () => {
+    const exporter = new PrometheusMetricsExporter();
+    exporter.incPaymentRequired();
+    exporter.observeLatency(Number.MAX_VALUE);
+    const before = exporter.getSnapshot();
+
+    expect(() => exporter.observeLatency(Number.MAX_VALUE)).toThrow(/latency/i);
+    expect(exporter.getSnapshot()).toEqual(before);
+    expect(JSON.parse(JSON.stringify(before.averageLatencyMs))).toBe(
+      Number.MAX_VALUE,
+    );
+
+    const text = exporter.toPrometheusString();
+    expect(text).not.toContain("Infinity");
+    expect(text).not.toContain("NaN");
+    expect(text).toContain("x402_payments_required_total 1");
+    expect(text).toContain("x402_facilitator_duration_seconds_count 1");
+
+    // The rejected sample leaves the exporter usable for bounded observations.
+    exporter.observeLatency(0);
+    expect(exporter.getSnapshot().averageLatencyMs).toBe(Number.MAX_VALUE / 2);
+  });
+
+  it("keeps finite extreme latency totals in valid exposition form", () => {
+    const exporter = new PrometheusMetricsExporter();
+    exporter.observeLatency(Number.MAX_VALUE / 2);
+    exporter.observeLatency(Number.MAX_VALUE / 2);
+    const text = exporter.toPrometheusString();
+    expect(text).not.toContain("Infinity");
+    expect(text).not.toContain("null");
+    expect(text).toContain("x402_facilitator_duration_seconds_count 2");
+    expect(exporter.getSnapshot().averageLatencyMs).toBe(Number.MAX_VALUE / 2);
+  });
+
   it("returns structured metrics snapshot", () => {
     const exporter = new PrometheusMetricsExporter();
     exporter.incPaymentSettled(500n, true);
