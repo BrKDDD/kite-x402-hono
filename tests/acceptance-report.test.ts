@@ -2,12 +2,66 @@ import { expect, test } from "bun:test";
 import {
   summarizeAcceptance,
   formatAcceptanceEvidence,
+  parseAcceptanceEvidence,
   runAcceptanceReport,
 } from "../src/acceptance-report.js";
 import { runLocalAcceptance } from "../src/local-acceptance.js";
 import { runDeliveryAcceptance } from "../src/delivery-acceptance.js";
 const fixtures = async () =>
   Promise.all([runLocalAcceptance(), runDeliveryAcceptance()]);
+
+test("archived summary parser preserves passing and failing evidence", async () => {
+  const [local, delivery] = await fixtures();
+  const passing = summarizeAcceptance(local, delivery);
+  const failing = summarizeAcceptance(
+    {
+      ...local,
+      checks: local.checks.map((check) =>
+        check.name === "unpaid_challenge_matches"
+          ? { ...check, ok: false }
+          : check,
+      ),
+    },
+    delivery,
+  );
+  expect(passing.checks).toHaveLength(21);
+  expect(failing.ok).toBe(false);
+  expect(failing.checks.filter((check) => !check.ok)).toEqual([
+    {
+      suite: "diagnostics",
+      name: "unpaid_challenge_matches",
+      ok: false,
+      reason: "assertion_failed",
+    },
+  ]);
+  expect(parseAcceptanceEvidence(JSON.stringify(passing))).toEqual(passing);
+  expect(parseAcceptanceEvidence("\uFEFF" + JSON.stringify(failing))).toEqual(
+    failing,
+  );
+});
+
+test("archived summary parser explains malformed and incompatible inputs", async () => {
+  const report = await runAcceptanceReport();
+  const invalidSummaries = [
+    [{ ...report, schemaVersion: 1 }, "schemaVersion 2"],
+    [{ ...report, scope: "simulated-delivery-only" }, "local-simulation-only"],
+    [{ ...report, ok: "true" }, "boolean ok"],
+    [{ ...report, suites: { diagnostics: true } }, "suite results"],
+    [{ ...report, checks: undefined }, "checks array"],
+    [{ ...report, checks: [null] }, "checks[0] must be an object"],
+    [
+      { ...report, checks: [{ ...report.checks[0], reason: "unknown" }] },
+      "known reason",
+    ],
+    [[], "JSON object"],
+  ] as const;
+  for (const [summary, message] of invalidSummaries) {
+    expect(() => parseAcceptanceEvidence(JSON.stringify(summary))).toThrow(
+      message,
+    );
+  }
+  expect(() => parseAcceptanceEvidence("{")).toThrow("invalid JSON");
+});
 test("schema 2 rejects old reports and every failed or missing POST check", async () => {
   const [l, d] = await fixtures();
   const postChecks = l.checks.filter((c) => c.name.startsWith("post_"));
