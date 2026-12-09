@@ -170,7 +170,8 @@ Compatibility notes:
 - A facilitator timeout may leave the on-chain settlement outcome unknown. An
   error response is not proof of no charge. Reconcile before retrying a payment.
 - `/healthz` and `/livez` provide lightweight process liveness checks without
-  contacting backends or consuming concurrency slots.
+  contacting backends or consuming concurrency slots. Both send
+  `Cache-Control: no-store` so HTTP caches do not reuse a previous liveness result.
 - `/readyz` checks downstream readiness: the wrapper process is up and the facilitator
   advertises the configured protocol and network. Each probe contacts the facilitator;
   use an appropriate probe interval. It does not verify upstream health or actual settlement.
