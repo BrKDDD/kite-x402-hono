@@ -17,7 +17,6 @@ export interface CachedReceipt {
  */
 export type MonotonicClock = () => number;
 
-/** Local LRU storage of caller-verified receipts; not payment verification or durable replay protection. */
 interface ReceiptCacheEntry {
   key: string;
   data: CachedReceipt;
@@ -25,6 +24,7 @@ interface ReceiptCacheEntry {
   heapIndex: number;
 }
 
+/** Local LRU storage of caller-verified receipts; not payment verification or durable replay protection. */
 export class ReceiptMemoryCache {
   private cache = new Map<string, ReceiptCacheEntry>();
   // LRU 顺序与到期顺序独立；每条活记录只保留一个索引节点，覆盖时不积累失效节点。
