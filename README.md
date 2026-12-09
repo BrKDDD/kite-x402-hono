@@ -471,6 +471,8 @@ Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a U
 
 `ReceiptMemoryCache` stores caller-verified receipts with TTL (milliseconds) and LRU eviction. Both `get` and `has` refresh recency. Inputs/outputs are copied; atomic amounts accept bigint, decimal integer strings, or safe integers (uint256 range). This local cache does not verify payments, provide durable replay protection, or separate chains/assets: callers must scope instances and receipt IDs appropriately. Use the existing `ReceiptStore`/`SettlementReconciler` for indexed receipt queries and reconciliation.
 
+Expiry reclamation uses a bounded indexed min-heap independent of LRU order: writes with no expired entries avoid scanning the live cache, while replacements, reads of expired entries and live LRU evictions remove their expiry node. Each cached receipt retains one node, including after repeated replacement. Public TTL boundaries, monotonic injected clock, recency and receipt copies are unchanged. After `npm run build`, `node benchmarks/receipt-memory-retention.mjs` (or `bun` with the same file) measures local sustained writes at capacities 100/1,000/10,000; results are runtime-dependent, are not CI timing thresholds, and do not measure gateway or payment throughput.
+
 `SettlementReconciler.record()` requires a literal boolean `success` value; strings,
 numbers and objects are rejected before network binding, deduplication or capacity
 eviction. Valid failed receipts keep their permissive amount representation for

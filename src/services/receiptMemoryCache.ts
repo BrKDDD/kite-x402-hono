@@ -18,8 +18,17 @@ export interface CachedReceipt {
 export type MonotonicClock = () => number;
 
 /** Local LRU storage of caller-verified receipts; not payment verification or durable replay protection. */
+interface ReceiptCacheEntry {
+  key: string;
+  data: CachedReceipt;
+  expiresAt: number;
+  heapIndex: number;
+}
+
 export class ReceiptMemoryCache {
-  private cache = new Map<string, { data: CachedReceipt; expiresAt: number }>();
+  private cache = new Map<string, ReceiptCacheEntry>();
+  // LRU 顺序与到期顺序独立；每条活记录只保留一个索引节点，覆盖时不积累失效节点。
+  private expirations: ReceiptCacheEntry[] = [];
   private lastObservedMs = 0;
 
   constructor(
@@ -49,6 +58,64 @@ export class ReceiptMemoryCache {
     this.lastObservedMs = Math.max(this.lastObservedMs, observed);
     return this.lastObservedMs;
   }
+  private swapExpiry(a: number, b: number): void {
+    const left = this.expirations[a]!;
+    const right = this.expirations[b]!;
+    this.expirations[a] = right;
+    this.expirations[b] = left;
+    right.heapIndex = a;
+    left.heapIndex = b;
+  }
+
+  private siftUp(index: number): void {
+    while (index > 0) {
+      const parent = (index - 1) >>> 1;
+      if (
+        this.expirations[parent]!.expiresAt <=
+        this.expirations[index]!.expiresAt
+      )
+        break;
+      this.swapExpiry(parent, index);
+      index = parent;
+    }
+  }
+
+  private siftDown(index: number): void {
+    while (index * 2 + 1 < this.expirations.length) {
+      let child = index * 2 + 1;
+      if (
+        child + 1 < this.expirations.length &&
+        this.expirations[child + 1]!.expiresAt <
+          this.expirations[child]!.expiresAt
+      )
+        child++;
+      if (
+        this.expirations[index]!.expiresAt <= this.expirations[child]!.expiresAt
+      )
+        break;
+      this.swapExpiry(index, child);
+      index = child;
+    }
+  }
+
+  private remove(entry: ReceiptCacheEntry | undefined): void {
+    if (!entry) return;
+    this.cache.delete(entry.key);
+    const index = entry.heapIndex;
+    const last = this.expirations.pop()!;
+    if (last !== entry) {
+      this.expirations[index] = last;
+      last.heapIndex = index;
+      // 删除任意 LRU/过期节点后，尾节点可能需要向上或向下恢复到期顺序。
+      if (
+        index > 0 &&
+        last.expiresAt < this.expirations[(index - 1) >>> 1]!.expiresAt
+      )
+        this.siftUp(index);
+      else this.siftDown(index);
+    }
+  }
+
   public set(
     receiptId: string,
     data: CachedReceipt,
@@ -76,18 +143,27 @@ export class ReceiptMemoryCache {
       tryParseAtomicAmount(copy.amount) === null
     )
       throw new Error("Invalid receipt or TTL");
-    for (const [key, entry] of this.cache)
-      if (entry.expiresAt <= now) this.cache.delete(key);
-    this.cache.delete(receiptId);
+    // 校验通过后才清理；全部到期回执仍先于有效 LRU 被回收，但不再逐项扫描活记录。
+    while (this.expirations[0] && this.expirations[0].expiresAt <= now)
+      this.remove(this.expirations[0]);
+    this.remove(this.cache.get(receiptId));
     if (this.cache.size >= this.maxCapacity)
-      this.cache.delete(this.cache.keys().next().value!);
-    this.cache.set(receiptId, { data: copy, expiresAt: now + ttlMs });
+      this.remove(this.cache.values().next().value);
+    const entry: ReceiptCacheEntry = {
+      key: receiptId,
+      data: copy,
+      expiresAt: now + ttlMs,
+      heapIndex: this.expirations.length,
+    };
+    this.cache.set(receiptId, entry);
+    this.expirations.push(entry);
+    this.siftUp(entry.heapIndex);
   }
   public get(receiptId: string): CachedReceipt | null {
     const entry = this.cache.get(receiptId);
     if (!entry) return null;
     if (entry.expiresAt <= this.monotonicNow()) {
-      this.cache.delete(receiptId);
+      this.remove(entry);
       return null;
     }
     this.cache.delete(receiptId);
