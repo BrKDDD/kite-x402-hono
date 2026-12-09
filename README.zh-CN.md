@@ -280,6 +280,9 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 启动网关前执行 `bun src/cli.ts --check-config`（Bun 自动读取本地 `.env`）；构建后可用 `bun dist/cli.js --check-config --json` 输出机器可读报告。安装包含此功能的新版本后，可使用 `bunx kite-x402-hono --check-config`。配置通过退出码为 0，配置错误为 1；警告不改变退出码。
 
+`--json` 需与诊断命令一起使用。单独使用时，CLI 向标准输出写入 JSON 格式的用法错误，
+退出码为 1，不会启动网关。
+
 预检复用 `loadConfig` 的启动校验规则，一次报告多个字段错误。输出仅包含字段名、固定修复提示和 Kite 网络、资产、最小单位价格，不打印密钥、原始 URL 或解析异常内容。未设置的可选字段保持启动默认值，布尔和日志设置沿用原有解释规则。修正错误后再次运行可查看完整摘要和部署警告。代码调用可导入 `checkConfig(env)`、`formatConfigPreflight(report)`。
 
 `LOG_FORMAT` 或 `LOG_ENABLED` 设为不支持的值时，预检会提示启动时分别使用 JSON
