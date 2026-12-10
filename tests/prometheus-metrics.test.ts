@@ -21,6 +21,23 @@ describe("PrometheusMetricsExporter", () => {
     expect(text).toContain("x402_avg_latency_milliseconds 200.00");
   });
 
+  it("exposes the duration sum in seconds and counts every observation including zero", () => {
+    const exporter = new PrometheusMetricsExporter();
+    exporter.observeLatency(0);
+    exporter.observeLatency(1250.5);
+    expect(() => exporter.observeLatency(-1)).toThrow();
+    const lines = exporter.toPrometheusString().trimEnd().split("\n");
+    expect(lines).toContain("# TYPE x402_facilitator_duration_seconds summary");
+    expect(lines).toContain("x402_facilitator_duration_seconds_sum 1.2505");
+    expect(lines).toContain("x402_facilitator_duration_seconds_count 2");
+    expect(lines).toContain("x402_avg_latency_milliseconds 625.25");
+
+    exporter.reset();
+    const cleared = exporter.toPrometheusString().trimEnd().split("\n");
+    expect(cleared).toContain("x402_facilitator_duration_seconds_sum 0");
+    expect(cleared).toContain("x402_facilitator_duration_seconds_count 0");
+  });
+
   it("returns structured metrics snapshot", () => {
     const exporter = new PrometheusMetricsExporter();
     exporter.incPaymentSettled(500n, true);
@@ -31,4 +48,22 @@ describe("PrometheusMetricsExporter", () => {
     expect(snapshot.settleFailuresTotal).toBe(1);
     expect(snapshot.settledVolumeAtomic).toBe(500n);
   });
+
+  it.each([1, "2"])(
+    "rejects non-bigint amount %p before updating settlement metrics",
+    (invalid) => {
+      const exporter = new PrometheusMetricsExporter();
+      exporter.incPaymentSettled(5n, true);
+      const before = exporter.getSnapshot();
+      for (const success of [true, false]) {
+        // JavaScript consumers can call the exporter without TypeScript checks.
+        expect(() =>
+          exporter.incPaymentSettled(invalid as unknown as bigint, success),
+        ).toThrow();
+        expect(exporter.getSnapshot()).toEqual(before);
+      }
+      exporter.incPaymentSettled(3n, true);
+      expect(exporter.getSnapshot().settledVolumeAtomic).toBe(8n);
+    },
+  );
 });

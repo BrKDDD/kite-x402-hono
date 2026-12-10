@@ -28,40 +28,76 @@ export class WebhookDispatcher {
     event: WebhookEventPayload,
     fetchFn = fetch,
   ): Promise<{ success: boolean; status?: number; error?: string }> {
-    const serialized = JSON.stringify(event);
-    const signature = this.signPayload(serialized, endpoint.secret);
     const controller = new AbortController();
-    const timeout = setTimeout(
-      () => controller.abort(),
-      endpoint.timeoutMs ?? 5000,
-    );
-
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
+      // 通知准备失败也走结构化结果；通知失败不能作为重试链上付款的依据。
+      const timeoutMs = endpoint.timeoutMs ?? 5000;
+      if (
+        !Number.isSafeInteger(timeoutMs) ||
+        timeoutMs < 1 ||
+        timeoutMs > 2_147_483_647
+      ) {
+        throw new Error("Invalid webhook timeout");
+      }
+      const serialized = JSON.stringify(event);
+      // 路由和去重元数据必须来自签名覆盖的正文，不能再次读取可变调用方对象。
+      const envelope: unknown = JSON.parse(serialized);
+      if (!envelope || typeof envelope !== "object" || Array.isArray(envelope))
+        throw new Error("Invalid webhook event envelope");
+      const { id, eventType } = envelope as Record<string, unknown>;
+      if (
+        typeof id !== "string" ||
+        !id ||
+        typeof eventType !== "string" ||
+        !["payment.verified", "payment.settled", "payment.failed"].includes(
+          eventType,
+        )
+      )
+        throw new Error("Invalid webhook event envelope");
+      let headerId: string | null = null;
+      try {
+        headerId = new Headers({ "X-Kite-Event-Id": id }).get(
+          "X-Kite-Event-Id",
+        );
+      } catch {
+        // 无法表示为HTTP头的值统一在发送前拒绝，不暴露原始元数据。
+      }
+      if (headerId !== id) throw new Error("Invalid webhook event envelope");
+      const signature = this.signPayload(serialized, endpoint.secret);
+      timeout = setTimeout(() => controller.abort(), timeoutMs);
       const resp = await fetchFn(endpoint.url, {
         method: "POST",
         redirect: "error",
         headers: {
           "Content-Type": "application/json",
           "X-Kite-Signature": signature,
-          "X-Kite-Event-Id": event.id,
-          "X-Kite-Event-Type": event.eventType,
+          "X-Kite-Event-Id": id,
+          "X-Kite-Event-Type": eventType,
         },
         body: serialized,
         signal: controller.signal,
       });
 
-      void resp.body?.cancel().catch(() => {});
+      try {
+        void resp.body?.cancel().catch(() => {});
+      } catch {
+        /* best effort */
+      }
       return {
         success: resp.ok,
         status: resp.status,
       };
-    } catch (err: any) {
+    } catch (err) {
       return {
         success: false,
-        error: err.message || "Failed to dispatch webhook",
+        error:
+          err instanceof Error && typeof err.message === "string" && err.message
+            ? err.message
+            : "Failed to dispatch webhook",
       };
     } finally {
-      clearTimeout(timeout);
+      if (timeout !== undefined) clearTimeout(timeout);
     }
   }
 }

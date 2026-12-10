@@ -24,6 +24,8 @@ export function corsAllowlistValidator(
     "content-type",
     "authorization",
     "payment-signature",
+    // 网关兼容旧版付款头，浏览器预检也须允许同一协议入口。
+    "x-payment",
     "idempotency-key",
     "x-request-id",
   ];
@@ -42,9 +44,10 @@ export function corsAllowlistValidator(
       });
     if (preflight) {
       const requestedHeaders = c.req.header("access-control-request-headers");
+      const trimmedHeaders = requestedHeaders?.trim();
       const validHeaders =
-        requestedHeaders === undefined ||
-        requestedHeaders
+        !trimmedHeaders ||
+        trimmedHeaders
           .split(",")
           .every((h) => headers.includes(h.trim().toLowerCase()));
       const vary =
@@ -54,25 +57,20 @@ export function corsAllowlistValidator(
           Vary: vary,
           "Cache-Control": "no-store",
         });
-      return new Response(null, {
-        status: 204,
-        headers: {
-          Vary: vary,
-          "Cache-Control": "no-store",
-          "Access-Control-Allow-Origin": origin!,
-          "Access-Control-Allow-Methods": methods.join(", "),
-          "Access-Control-Allow-Headers": headers.join(", "),
-          ...(credentials
-            ? { "Access-Control-Allow-Credentials": "true" }
-            : {}),
-        },
+      return c.body(null, 204, {
+        Vary: vary,
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": origin!,
+        "Access-Control-Allow-Methods": methods.join(", "),
+        "Access-Control-Allow-Headers": headers.join(", "),
+        ...(credentials ? { "Access-Control-Allow-Credentials": "true" } : {}),
       });
     }
     // Ordinary OPTIONS must reach payment/application middleware.
     await next();
     for (const key of [...c.res.headers.keys()])
       if (key.toLowerCase().startsWith("access-control-"))
-        c.res.headers.delete(key);
+        c.header(key, undefined);
     const vary = c.res.headers.get("vary");
     if (
       !vary
@@ -83,9 +81,10 @@ export function corsAllowlistValidator(
     if (allowed) {
       c.header("Access-Control-Allow-Origin", origin!);
       if (credentials) c.header("Access-Control-Allow-Credentials", "true");
+      // 网关已携带幂等重放标记；允许的跨域调用方也须能读取该缓存结果。
       c.header(
         "Access-Control-Expose-Headers",
-        "Payment-Required, Payment-Response, Retry-After, X-Request-ID, X-Response-Time",
+        "Payment-Required, Payment-Response, Retry-After, X-Request-ID, X-Response-Time, Idempotent-Replayed",
       );
     }
   };

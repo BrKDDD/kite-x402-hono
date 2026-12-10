@@ -3,6 +3,17 @@ import { harness } from "./helpers.js";
 
 const TIMING_PATTERN = /^\d+\.\d{2}ms$/;
 
+test.each(["GET", "HEAD"])(
+  "%s /healthz disables response storage",
+  async (method) => {
+    const { app } = harness();
+    const response = await app.request("/healthz", { method });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    if (method === "HEAD") expect(response.body).toBeNull();
+  },
+);
+
 test("livez returns 200 with alive status and no-store caching", async () => {
   const { app, events } = harness();
   const response = await app.request("/livez");

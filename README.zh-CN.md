@@ -23,6 +23,11 @@ cp .env.example .env
 bun run example
 ```
 
+示例默认监听本机回环地址的 8081 端口。如果端口已占用，可运行
+`EXAMPLE_UPSTREAM_PORT=8082 bun run example`，再把 `.env` 的 `UPSTREAM_URL`
+设为 `http://127.0.0.1:8082`。也可设 `EXAMPLE_UPSTREAM_PORT=0` 让系统分配端口，
+然后把示例输出的 URL 填入 `UPSTREAM_URL`。
+
 在另一个终端启动代理：
 
 ```sh
@@ -34,11 +39,13 @@ curl -i http://localhost:8080/stats
 curl -i 'http://localhost:8080/v1/echo?message=hello'
 ```
 
-`/healthz` 返回 200，且不会访问 facilitator。`/.well-known/x402` 暴露免付费的协议与定价元数据（Kite 网络、代币合约与精度、原子价格与收款地址），供自主 AI Agent 自动发现。`/readyz` 会实际调用
+`/healthz` 直接返回 200，携带 `Cache-Control: no-store`，避免 HTTP 缓存复用之前的存活结果。该请求无需访问 facilitator。`/.well-known/x402` 暴露免付费的协议与定价元数据（Kite 网络、代币合约与精度、原子价格与收款地址），供自主 AI Agent 自动发现。`/readyz` 会实际调用
 facilitator 的 `/supported` 接口，只有当前配置的 Kite 网络、x402 v2 和 exact 模式均被支持时才返回
 200；这不保证上游就绪或实际结算成功。`/stats` 返回运行指标（运行秒数、当前并发占用率、请求总量、挑战数与成功数），携带 `Cache-Control: no-store` 且无需访问 facilitator。`/v1/echo` 在 facilitator 可访问并支持
 所选网络时，未付款请求会返回带有 x402 v2 `PAYMENT-REQUIRED` 的 402。如果 facilitator
 不可用，会返回 503；未完成付款验证前，代理不会调用上游。
+
+`/stats` 中的 `capacity.active` 表示当前占用并发名额的 `/v1/*` 请求数。`capacity.peak_active` 保存此应用实例启动以来的最高值，方便在流量高峰过后对照 `capacity.limit`。因名额已满被拒绝的请求计入 `traffic.busy`。
 
 示例是本地 echo API，不是已部署的服务，也不构成真实付费调用凭证。Bun 会自动读取
 `.env`；库函数 `loadConfig()` 只读取传入的环境对象。
@@ -53,6 +60,9 @@ bunx kite-x402-hono
 ```
 
 公开版本及安装信息：[kite-x402-hono](https://www.npmjs.com/package/kite-x402-hono)。
+
+支持 `--version` 的版本可通过 `bunx kite-x402-hono --version` 查看安装包的版本号，
+无需启动代理。
 
 也可以作为库使用：
 
@@ -89,8 +99,16 @@ Bun.serve({ port: config.port, fetch: app.fetch });
 
 | `MAINTENANCE_MODE` | `false` | 维护排空开关（`true` 或 `1`）；`/readyz` 与 `/v1/*` 返回 503 与 Retry-After |
 
+使用 `LOG_FORMAT=dev` 时，可设置任意非空的 [`NO_COLOR`](https://no-color.org/) 值
+（例如 `NO_COLOR=1`）去掉访问日志的 ANSI 颜色；JSON 日志不受影响。
+
 除本地开发外，上游和 facilitator 必须使用 HTTPS。示例 `.env` 明确选择 testnet，
 但兼容性默认值仍是 mainnet。本代理不需要钱包私钥。
+
+`UPSTREAM_TIMEOUT_MS` 同样约束等待上游响应头：即使注入的 transport 忽略 abort signal，
+网关也会超时后返回 `504 {"error":"upstream_timeout_or_abort"}`。已中止的付费请求不会调用
+transport；网关返回后迟到的响应体会被尽力取消，迟到的拒绝会被观察并忽略。超时不代表
+上游没有产生副作用。
 
 | 网络   | CAIP-2        | 代币   | 精度 | EIP-712 域                         |
 | ------ | ------------- | ------ | ---- | ---------------------------------- |
@@ -234,11 +252,17 @@ AI 工具参与了开发；BrK 审核并负责此贡献。项目自己的 Wrappe
 
 客户端 IP 默认取连接地址（`TRUST_PROXY_HEADERS=false`），转发头不会改变直连客户端的身份。仅在入口代理替换转发头时启用 `TRUST_PROXY_HEADERS=true`，建议同时配置 `TRUSTED_PROXY_CIDRS`（逗号分隔的 IP/CIDR）；此时从连接端向前解析代理链，到第一个非可信节点停止。未配置可信列表的兼容模式依赖隔离的入口。缺失或非法转发头回退连接地址；日志、防火墙和限流共用此身份。
 
+配置了非空 `TRUSTED_PROXY_CIDRS` 列表，但 `TRUST_PROXY_HEADERS` 关闭或未设置时，离线 `--check-config` 会提示该列表被忽略。仅填写列表不会启用转发头信任。此警告不改变启动策略、不自动启用转发头，也不会使合法配置预检失败；启用前仍须核对入口代理的信任边界。
+
 ### 社区组件审查
 
 下一版本包含的可选组件、安全修正与使用边界见[PR 审查报告](docs/pr-review-2026-11-04.md)。这些工具需要显式接入，不会自动启用动态定价、付款验证缓存、Webhook、会话、分布式限流或响应压缩。默认使用连接 IP；部署在反向代理后时需显式配置可信代理。
 
 PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-review-2026-11-06.md)。新增工具需要显式接入应用。
+
+可选的 `TrafficShaper` 在排队时间达到 `queueTimeoutMs` 时拒绝执行该任务，即使定时器回调延迟也会在出队时检查。超时仅适用于等待执行名额的阶段，设为 `0` 可禁用。
+
+可选组件 `PrometheusMetricsExporter` 的 `incPaymentSettled` 方法要求成功和失败结算均传入非负 `bigint` 金额。金额无效时，方法会在更新任何指标前抛出异常。
 
 ### 可选的结构化错误处理器
 
@@ -256,24 +280,34 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 启动网关前执行 `bun src/cli.ts --check-config`（Bun 自动读取本地 `.env`）；构建后可用 `bun dist/cli.js --check-config --json` 输出机器可读报告。安装包含此功能的新版本后，可使用 `bunx kite-x402-hono --check-config`。配置通过退出码为 0，配置错误为 1；警告不改变退出码。
 
+`--json` 需与诊断命令一起使用。单独使用时，CLI 向标准输出写入 JSON 格式的用法错误，
+退出码为 1，不会启动网关。
+
 预检复用 `loadConfig` 的启动校验规则，一次报告多个字段错误。输出仅包含字段名、固定修复提示和 Kite 网络、资产、最小单位价格，不打印密钥、原始 URL 或解析异常内容。未设置的可选字段保持启动默认值，布尔和日志设置沿用原有解释规则。修正错误后再次运行可查看完整摘要和部署警告。代码调用可导入 `checkConfig(env)`、`formatConfigPreflight(report)`。
+
+`LOG_FORMAT` 或 `LOG_ENABLED` 设为不支持的值时，预检会提示启动时分别使用 JSON
+格式或保持访问日志开启。这两条警告不会阻止启动，也不会使预检失败。
 
 这是离线配置检查，不监听端口、不访问上游或支付服务、不验证钱包所有权，也不执行付款。未知或拼错的环境变量名不在检查范围内。服务连通性和真实支付验收需要另行进行。
 
 ### 网关服务探测
 
+`--network` 需配合 `--probe-service` 或 `--check-challenge` 使用，`--amount` 和 `--pay-to` 仅适用于 `--check-challenge`。参数用错模式时，CLI 在启动网关、执行离线预检或发起诊断 HTTP 请求前以状态码 1 退出。
+
 启动网关后运行：
 
 ```sh
 bun src/cli.ts --probe-service http://127.0.0.1:8080 --network testnet
-bun dist/cli.js --probe-service https://your-gateway.example --network mainnet --timeout-ms 10000 --json
+bun dist/cli.js --probe-service https://your-gateway.example --network mainnet --json
 ```
 
 此功能发布到 npm 前请使用源码或构建后的命令。该客户端模式不需要 PAY_TO、UPSTREAM_URL；必须明确指定预期网络，支持主网/测试网、链 ID 和 CAIP-2，不可与 `--check-config` 同用。三个检查均通过退出码为 0；检查失败或参数非法为 1。
 
 与通用 ReadinessProbe 的 HTTP 状态探测不同，该工具只请求同一网关的 `/healthz`、`/readyz`、`/.well-known/x402`，校验响应结构、预期 Kite 网络、代币地址/精度及基本支付发现字段。能区分维护模式、支付服务不可用、不支持目标网络，以及连接失败、超时、重定向、HTTP 错误和网络/资产/协议不匹配。发现信息遵循本网关的格式，不代表通用 x402 标准。
 
-三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。可用 `--timeout-ms` 或库调用 `probeService({ origin, expectedNetwork, timeoutMs })` 设置 1–300000 毫秒的整数超时；自定义 fetch 必须遵守取消信号。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
+使用可选的 `ReadinessProbe` 类时，`check(true)` 会跳过缓存快照。即使另一调用方正在读取缓存，也可以发起强制刷新；刷新期间的并发调用共享同一次实际探测。
+
+三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。命令行可用 `--timeout-ms` 设置 1–300000 毫秒的整数超时。库调用可向 `probeService({ origin, expectedNetwork, timeoutMs })` 传入 `timeoutMs`。即使注入的 fetch 忽略取消信号，调用方的等待时间仍受该截止时间限制。探测器会尝试取消迟到的响应体，底层 I/O 的终止和资源释放由传输实现负责。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
 
 探测通过只说明诊断接口的报告符合预期，不调用付费接口，不证明上游可用、钱包所有权或真实支付成功，也不将价格和收款地址与商户策略比对。目标地址必须由操作人员控制，不应将任意 URL 探测暴露为公共接口。请求可能被网关记入日志，就绪检查会触发网关查询支付服务。
 
@@ -296,10 +330,10 @@ timeoutMs?, signal? })` 和 `formatPaymentChallenge(report)`。检查 HTTP 402�
 `code` 是首个选项的失败原因，全部结果见 `alternatives`。不验证扩展字段和资源描述，
 通过不代表钱包能签名或 facilitator 能完成结算。
 
-只发起一次不带凭证或支付签名的 GET，不跟随重定向。除本机 HTTP 外要求 HTTPS；
+默认只发起一次不带凭证或支付签名的 GET，不跟随重定向。除本机 HTTP 外要求 HTTPS；
 默认请求超时 5 秒，可通过 `--timeout-ms` 或库参数 `timeoutMs` 设置 1–300000 毫秒。编码后头部上限 64 KiB、选项上限 100，
 无需读取响应体，报告不回显远端原文或 URL。目标 URL 不应包含秘密。此工具用于运维，
-不要包装成对公众开放的任意 URL 探测服务。仅检查 GET 报价，不进行付款、上游交付或链上结算。
+不要包装成对公众开放的任意 URL 探测服务。CLI 默认 GET，可显式选择 POST，不进行付款、上游交付或链上结算。
 
 库调用可传入 `signal: controller.signal`（`AbortController` 的信号）取消检查。
 已取消的信号不会发送请求；调用方取消返回 `cancelled`，截止时间到达返回 `timeout`，
@@ -310,9 +344,11 @@ timeoutMs?, signal? })` 和 `formatPaymentChallenge(report)`。检查 HTTP 402�
 ### 可重复的本地模拟验收
 
 在仓库运行 `npm run acceptance:local`（需要 Bun）。如需纯 JSON，先执行
-`npm run build`，再运行 `bun dist/local-acceptance.js --json`。全部断言通过退出码才为 0。
+`npm run build`，再运行 `bun dist/local-acceptance.js --json`。运行验收时，全部断言通过退出码才为 0。
 安装包含本功能的 npm 包后，可运行
 `bun node_modules/kite-x402-hono/dist/local-acceptance.js --json`。
+
+本地验收、交付验收和验收摘要命令均支持 `--help`，显示用法并成功退出，不运行模拟。
 
 验收使用明确的模拟测试网配置、随机分配端口的本机 HTTP 服务和注入的模拟 facilitator，
 不读取商户环境变量，不需要钱包、私钥、余额或远程服务。串联配置预检、健康/就绪/发现探测、
@@ -323,3 +359,71 @@ timeoutMs?, signal? })` 和 `formatPaymentChallenge(report)`。检查 HTTP 402�
 报告包含 `local-simulation-only` 范围声明、每项结果和支付调用计数。
 它只证明本地诊断集成，**不证明真实支付、上游交付、支付服务连通性或链上结算**，没有远程目标选项。
 CI 保存 `reports/local-acceptance.json`，并在安装打包文件后再次运行验收。
+
+### 模拟支付交付验收
+
+运行 `npm run acceptance:delivery`，或构建后运行
+`bun dist/delivery-acceptance.js --json`。安装包含本功能的包后使用
+`bun node_modules/kite-x402-hono/dist/delivery-acceptance.js --json`。
+
+通过本机 HTTP 覆盖未付款、验签拒绝、交付成功、上游 503、结算拒绝五种场景。
+各场景使用独立网关，检查状态码及验签 → 上游 → 结算的准确调用顺序。
+成功时检查内容、no-store 和明确标记为模拟的收据；失败时不得泄露受保护内容，上游失败不得结算。
+每个场景无论成功或失败都会关闭本机服务。
+
+这是独立工具，不改变 `acceptance:local` 的零支付调用约定。使用无效签名样本及注入的模拟服务，
+**不执行密码学验签、不连接远程服务、不发送链上交易**。报告范围为 `simulated-delivery-only`，
+状态码和调用轨迹只属于模拟证据，不是钱包证明或交易凭证。不读取商户环境，不接受远程目标。
+CI 归档 `reports/delivery-acceptance.json`，并运行安装包内工具；全部场景通过退出 0，否则退出 1。
+
+交付验收现在显式启用内存 `PaymentNonceReplayGuard`，重试保持相同幂等键和模拟凭证。
+报告的 `retries` 检查三项：成功 200 后复用相同收据且不再次交付/结算；上游 503 后恢复为 200，
+只结算一次，再次重试命中缓存；结算拒绝后重复凭证返回 402，不再次交付。
+`scenarios.events` 保留首次尝试轨迹，`retries.events` 为该场景累计轨迹，三项必须全部通过。
+这些保证仅对应本次显式启用防重放和内存缓存的配置，不覆盖所有部署、进程重启或多实例。
+结算拒绝或状态不确定时不应盲目重付；工具只测试确定性的模拟拒绝，不是自动重付客户端。
+
+### 可分享的验收摘要
+
+运行 `npm run acceptance:report` 输出 Markdown。保存纯报告时，先构建，再运行
+`bun dist/acceptance-report.js > acceptance-summary.md`，或加 `--json` 保存 JSON。
+安装包含本功能的包后，可执行 `node_modules/kite-x402-hono/dist/acceptance-report.js`。
+
+工具运行两套本地验收，21 项固定检查必须全部通过；缺项、重复、非布尔值或失败均不会算通过。
+版本 2 摘要为每个固定检查项读取一次结果，据此生成原因码和布尔判定。摘要省略地址、URL、签名、环境变量、响应原文和异常。
+`--from-reports` 接受 UTF-8 编码的归档报告，文件开头可以带字节顺序标记（BOM）。
+
+CI 归档 Markdown 摘要；成功退出 0，失败退出 1。
+
+摘要只是模拟断言的汇总，不是签名证明、真实密码学验签、链上结算或 npm 发布凭证，
+也不认证输入报告的真实性。重试检查仅针对显式启用内存 nonce guard 的配置。
+
+See [Acceptance troubleshooting / 验收排查](docs/acceptance-troubleshooting.md) for failure reason codes and reproduction commands.
+
+See [Diagnostics and acceptance handoff / 诊断与验收交接](docs/diagnostics-handoff.md) for reproduction, package verification and contribution provenance.
+
+### POST 报价检查（库接口）
+
+调用 `checkPaymentChallenge` 时可传入 `method: "POST"` 和
+`jsonBody: JSON.stringify({ prompt: "示例输入" })`；其余预期网络、金额和地址参数照常提供。
+默认方法仍是 GET，只接受 GET/POST。jsonBody 是可选的已序列化 JSON 文本，最大 16,384 UTF-8
+字节（含空白和引号），支持任意合法 JSON 值。非法 JSON、超长正文或 GET 携带正文均在发送前拒绝。
+支持无正文 POST；有正文时保持原文并设置 application/json。不跟随重定向、不自动重试，
+报告及固定校验错误不回显正文。不要把凭证放进 JSON。
+
+POST 会真实发送请求；目标若未正确保护，未付款也可能产生副作用，因此仅用于操作者控制的接口。
+本工具不签名、不付款。CLI 用法见下文。
+
+### POST 报价检查（命令行）
+
+```sh
+bun src/cli.ts --check-challenge http://127.0.0.1:8080/v1/echo --network testnet --amount 1000000000000000 --pay-to 0x1234567890123456789012345678901234567890 --method POST --body-file ./request.json --json
+```
+
+在 request.json 中放入不含秘密的 JSON 测试数据。`--method` 只接受大写 GET/POST，
+默认 GET；`--body-file` 必须显式配合 POST，文件必须是可读的普通 UTF-8 文件，
+最大 16,384 字节（含空白）。相对路径基于当前目录，以 `--` 开头的文件名须加 `./`。
+不支持 stdin 或命令行内嵌正文；省略文件即可发送无正文 POST。非法 JSON、无效 UTF-8、
+文件不存在或过大均在 HTTP 请求前失败，错误不回显路径或正文。这两个参数仅用于挑战检查模式。
+POST 会真实发送正文，只可用于自己控制的接口；支付保护配置错误时可能产生副作用。
+不签名、不重试、不付款。功能仍属 Unreleased，须另行发布才会进入 npm 新版本。

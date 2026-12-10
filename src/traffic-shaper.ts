@@ -21,9 +21,11 @@ export interface TrafficShaperConfig {
   queueTimeoutMs?: number;
 }
 
+type PendingRequest<T = any> = QueuedRequest<T> & { deadline?: number };
+
 export class TrafficShaper {
   private activeCount: number = 0;
-  private queue: QueuedRequest[] = [];
+  private queue: PendingRequest[] = [];
   private readonly config: Required<TrafficShaperConfig>;
 
   constructor(config: TrafficShaperConfig) {
@@ -32,6 +34,7 @@ export class TrafficShaper {
       config.maxConcurrency < 1 ||
       !Number.isSafeInteger(config.maxQueueDepth) ||
       config.maxQueueDepth < 0 ||
+      !Number.isFinite(config.defaultPriority ?? 10) ||
       !Number.isFinite(config.queueTimeoutMs ?? 30000) ||
       (config.queueTimeoutMs ?? 30000) < 0 ||
       (config.queueTimeoutMs ?? 30000) > 2147483647
@@ -59,6 +62,7 @@ export class TrafficShaper {
     priority?: number,
   ): Promise<T> {
     const prio = priority ?? this.config.defaultPriority;
+    if (!Number.isFinite(prio)) throw new Error("Invalid priority");
 
     if (this.activeCount < this.config.maxConcurrency) {
       this.activeCount++;
@@ -77,7 +81,7 @@ export class TrafficShaper {
     }
 
     return new Promise<T>((resolve, reject) => {
-      const item: QueuedRequest<T> = {
+      const item: PendingRequest<T> = {
         id: Math.random().toString(36).substring(2, 9),
         priority: prio,
         timestamp: Date.now(),
@@ -95,42 +99,51 @@ export class TrafficShaper {
       }
 
       if (this.config.queueTimeoutMs > 0) {
+        item.deadline = performance.now() + this.config.queueTimeoutMs;
         item.timer = setTimeout(() => {
           const idx = this.queue.indexOf(item);
           if (idx !== -1) {
             this.queue.splice(idx, 1);
-            reject(
-              new Error(
-                `TrafficShaper request queued timeout (${this.config.queueTimeoutMs}ms)`,
-              ),
-            );
+            reject(this.queueTimeoutError());
           }
         }, this.config.queueTimeoutMs);
       }
     });
   }
 
+  private queueTimeoutError() {
+    return new Error(
+      `TrafficShaper request queued timeout (${this.config.queueTimeoutMs}ms)`,
+    );
+  }
+
   private async processNext() {
-    if (
-      this.activeCount >= this.config.maxConcurrency ||
-      this.queue.length === 0
+    // 回调可能在返回 Promise 前同步抛错；迭代排空当前空闲槽，避免递归耗尽栈。
+    while (
+      this.activeCount < this.config.maxConcurrency &&
+      this.queue.length > 0
     ) {
-      return;
-    }
+      const nextItem = this.queue.shift();
+      if (!nextItem) return;
+      clearTimeout(nextItem.timer);
+      // A promise continuation can free a slot before an overdue timer fires.
+      if (
+        nextItem.deadline !== undefined &&
+        performance.now() >= nextItem.deadline
+      ) {
+        nextItem.reject(this.queueTimeoutError());
+        continue;
+      }
 
-    const nextItem = this.queue.shift();
-    if (!nextItem) return;
-    clearTimeout(nextItem.timer);
-
-    this.activeCount++;
-    try {
-      const res = await nextItem.execute();
-      nextItem.resolve(res);
-    } catch (err) {
-      nextItem.reject(err);
-    } finally {
-      this.activeCount--;
-      this.processNext();
+      this.activeCount++;
+      try {
+        const res = await nextItem.execute();
+        nextItem.resolve(res);
+      } catch (err) {
+        nextItem.reject(err);
+      } finally {
+        this.activeCount--;
+      }
     }
   }
 }

@@ -75,11 +75,9 @@ test("CLI reports invalid, missing and repeated deadlines and rejects the flag i
   const args = argsFor("--check-challenge", "http://127.0.0.1:1");
   const invalid = "--timeout-ms must be an integer in 1–300000 milliseconds.";
   for (const flags of [
-    ["--timeout-ms"],
     ["--timeout-ms", "0"],
     ["--timeout-ms", "1.5"],
     ["--timeout-ms", "300001"],
-    ["--timeout-ms="],
   ]) {
     expect(await runDiagnostic([...args, ...flags])).toEqual({
       exit: 1,
@@ -90,8 +88,14 @@ test("CLI reports invalid, missing and repeated deadlines and rejects the flag i
     await runDiagnostic([...args, "--timeout-ms=50", "--timeout-ms", "60"]),
   ).toEqual({
     exit: 1,
-    report: { ok: false, error: "Supply --timeout-ms only once." },
+    report: { ok: false, error: "Challenge options must not be repeated." },
   });
+  for (const flag of ["--timeout-ms", "--timeout-ms="]) {
+    expect(await runDiagnostic([...args, flag])).toEqual({
+      exit: 1,
+      report: { ok: false, error: "Supply a value for each challenge option." },
+    });
+  }
   expect(await runDiagnostic(["--check-config", "--timeout-ms", "50"])).toEqual(
     {
       exit: 1,

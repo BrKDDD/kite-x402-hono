@@ -64,7 +64,30 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       },
       logSink: () => {},
     });
-    server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    const postBody = '{"prompt":"本地 POST 验收","stream":false}';
+    let postRequests = 0;
+    let postPreserved = true;
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        if (new URL(request.url).pathname === "/v1/post-check") {
+          postRequests++;
+          const preserved =
+            request.method === "POST" &&
+            request.headers.get("content-type") === "application/json" &&
+            !request.headers.has("authorization") &&
+            !request.headers.has("cookie") &&
+            !request.headers.has("payment-signature") &&
+            !request.headers.has("x-payment") &&
+            (await request.clone().text()) === postBody;
+          postPreserved = postPreserved && preserved;
+          if (request.method !== "POST")
+            return new Response(null, { status: 405 });
+        }
+        return app.fetch(request);
+      },
+    });
     const origin = server.url.origin;
     const probe = await probeService({
       origin,
@@ -111,6 +134,23 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       "wrong_recipient_rejected",
       !wrongRecipient.ok && wrongRecipient.code === "recipient_mismatch",
     );
+    const postPolicy = {
+      ...policy,
+      url: `${origin}/v1/post-check`,
+      method: "POST" as const,
+      jsonBody: postBody,
+    };
+    const post = await checkPaymentChallenge(postPolicy);
+    record("post_challenge_matches", post.ok && post.status === 402);
+    const postWrongAmount = await checkPaymentChallenge({
+      ...postPolicy,
+      expectedAmount: "1",
+    });
+    record(
+      "post_wrong_amount_rejected",
+      !postWrongAmount.ok && postWrongAmount.code === "amount_mismatch",
+    );
+    record("post_request_preserved", postRequests === 2 && postPreserved);
   } catch {
     // Never include raw exception messages or local configuration in evidence.
     record("acceptance_execution", false);
@@ -137,9 +177,14 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== "--json")) {
-    console.error("Usage: bun dist/local-acceptance.js [--json]");
+  const usage = "Usage: bun dist/local-acceptance.js [--json | --help]";
+  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+    console.error(usage);
     process.exitCode = 1;
+  } else if (args.includes("--help")) {
+    console.log(
+      `${usage}\nRun unpaid Kite testnet diagnostics with a simulated facilitator.\n--json  Print the diagnostic results as JSON.`,
+    );
   } else {
     const report = await runLocalAcceptance();
     console.log(

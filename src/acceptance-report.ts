@@ -1,0 +1,279 @@
+import { readFile } from "node:fs/promises";
+import { runLocalAcceptance } from "./local-acceptance.js";
+import { runDeliveryAcceptance } from "./delivery-acceptance.js";
+
+const names = {
+  diagnostics: [
+    "valid_configuration",
+    "invalid_configuration_rejected",
+    "service:/healthz",
+    "service:/readyz",
+    "service:/.well-known/x402",
+    "wrong_network_rejected",
+    "unpaid_challenge_matches",
+    "wrong_amount_rejected",
+    "wrong_recipient_rejected",
+    "post_challenge_matches",
+    "post_wrong_amount_rejected",
+    "post_request_preserved",
+    "no_payment_operations",
+  ],
+  delivery: [
+    "unpaid",
+    "invalid_payment",
+    "success",
+    "upstream_failure",
+    "settlement_refused",
+  ],
+  retries: ["cached_success", "upstream_recovery", "refused_nonce"],
+} as const;
+const checkReasons = [
+  "passed",
+  "missing",
+  "duplicate",
+  "invalid_result",
+  "assertion_failed",
+] as const;
+export type AcceptanceCheckReason = (typeof checkReasons)[number];
+export interface AcceptanceEvidence {
+  schemaVersion: 2;
+  scope: "local-simulation-only";
+  ok: boolean;
+  checks: {
+    suite: keyof typeof names;
+    name: string;
+    ok: boolean;
+    reason: AcceptanceCheckReason;
+  }[];
+  suites: { diagnostics: boolean; delivery: boolean };
+}
+const object = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parseArchivedJson(text: string): unknown {
+  return JSON.parse(text.replace(/^\uFEFF/, ""));
+}
+
+export function parseAcceptanceEvidence(text: string): AcceptanceEvidence {
+  let summary: unknown;
+  try {
+    summary = parseArchivedJson(text);
+  } catch {
+    throw new Error("Acceptance summary contains invalid JSON.");
+  }
+  if (!object(summary)) {
+    throw new Error("Acceptance summary must be a JSON object.");
+  }
+  const { schemaVersion, scope, ok, suites, checks } = summary;
+  if (schemaVersion !== 2) {
+    throw new Error("Acceptance summary requires schemaVersion 2.");
+  }
+  if (scope !== "local-simulation-only") {
+    throw new Error("Acceptance summary requires local-simulation-only scope.");
+  }
+  if (typeof ok !== "boolean") {
+    throw new Error("Acceptance summary requires a boolean ok field.");
+  }
+  if (
+    !object(suites) ||
+    typeof suites.diagnostics !== "boolean" ||
+    typeof suites.delivery !== "boolean"
+  ) {
+    throw new Error(
+      "Acceptance summary requires boolean diagnostics and delivery suite results.",
+    );
+  }
+  if (!Array.isArray(checks)) {
+    throw new Error("Acceptance summary requires a checks array.");
+  }
+  return {
+    schemaVersion,
+    scope,
+    ok,
+    suites: { diagnostics: suites.diagnostics, delivery: suites.delivery },
+    checks: checks.map((check: unknown, index) => {
+      if (!object(check)) {
+        throw new Error(
+          `Acceptance summary checks[${index}] must be an object.`,
+        );
+      }
+      const { suite, name, ok, reason } = check;
+      const knownReason = checkReasons.find((value) => value === reason);
+      if (
+        (suite !== "diagnostics" &&
+          suite !== "delivery" &&
+          suite !== "retries") ||
+        typeof name !== "string" ||
+        !name.trim() ||
+        typeof ok !== "boolean" ||
+        !knownReason
+      ) {
+        throw new Error(
+          `Acceptance summary checks[${index}] requires a known suite, nonempty name, boolean ok and known reason.`,
+        );
+      }
+      return { suite, name, ok, reason: knownReason };
+    }),
+  };
+}
+/** Project only known check identifiers and strict booleans. Never copy raw data.
+ * Summarizes assertions, not an authenticated proof of execution.
+ */
+export function summarizeAcceptance(
+  local: unknown,
+  delivery: unknown,
+): AcceptanceEvidence {
+  const l = object(local) ? local : {};
+  const d = object(delivery) ? delivery : {};
+  const project = (suite: keyof typeof names, input: unknown) =>
+    names[suite].map((name) => {
+      const matching = Array.isArray(input)
+        ? input.filter((item) => object(item) && item.name === name)
+        : [];
+      const result = matching.length === 1 ? matching[0].ok : undefined;
+      const reason: AcceptanceCheckReason =
+        matching.length === 0
+          ? "missing"
+          : matching.length > 1
+            ? "duplicate"
+            : typeof result !== "boolean"
+              ? "invalid_result"
+              : result
+                ? "passed"
+                : "assertion_failed";
+      return {
+        reason,
+        suite,
+        name,
+        ok: reason === "passed",
+      };
+    });
+  const checks = [
+    ...project("diagnostics", l.checks),
+    ...project("delivery", d.scenarios),
+    ...project("retries", d.retries),
+  ];
+  const calls = object(l.paymentCalls) ? l.paymentCalls : {};
+  const cleanupFailures = d.cleanupFailures;
+  const suites = {
+    diagnostics:
+      l.ok === true &&
+      l.scope === "local-simulation-only" &&
+      calls.verify === 0 &&
+      calls.upstream === 0 &&
+      calls.settle === 0 &&
+      checks.filter((c) => c.suite === "diagnostics").every((c) => c.ok) &&
+      Array.isArray(l.checks) &&
+      l.checks.length === names.diagnostics.length,
+    delivery:
+      d.ok === true &&
+      d.scope === "simulated-delivery-only" &&
+      (cleanupFailures === undefined ||
+        (Array.isArray(cleanupFailures) && cleanupFailures.length === 0)) &&
+      checks.filter((c) => c.suite !== "diagnostics").every((c) => c.ok) &&
+      Array.isArray(d.scenarios) &&
+      d.scenarios.length === names.delivery.length &&
+      Array.isArray(d.retries) &&
+      d.retries.length === names.retries.length,
+  };
+  return {
+    schemaVersion: 2,
+    scope: "local-simulation-only",
+    ok: suites.diagnostics && suites.delivery,
+    suites,
+    checks,
+  };
+}
+
+export function formatAcceptanceEvidence(report: AcceptanceEvidence): string {
+  return [
+    "# Local simulated acceptance",
+    "",
+    `Result: ${report.ok ? "PASS" : "FAIL"}`,
+    "",
+    "Simulation only. No real cryptographic verification or on-chain transaction evidence.",
+    "Nonce retry checks require the explicit in-memory guard; restart/distributed guarantees are not tested.",
+    "",
+    `Diagnostics suite: ${report.suites.diagnostics ? "PASS" : "FAIL"}`,
+    `Delivery suite: ${report.suites.delivery ? "PASS" : "FAIL"}`,
+    "",
+    "| Suite | Check | Result | Reason |",
+    "| --- | --- | --- | --- |",
+    ...report.checks.map(
+      (c) =>
+        `| ${c.suite} | ${c.name} | ${c.ok ? "PASS" : "FAIL"} | ${c.reason} |`,
+    ),
+    "",
+    ...(!report.ok
+      ? [
+          "Troubleshooting: rerun the failed suite with acceptance:local or acceptance:delivery.",
+          "missing/duplicate/invalid_result: rebuild from a clean checkout and check runner/report compatibility.",
+          "assertion_failed: inspect the named scenario in the detailed suite report; do not retry real payments blindly.",
+          "If all checks pass but a suite fails, inspect its scope, overall result, cleanup and diagnostic payment-call counts.",
+          "See docs/acceptance-troubleshooting.md. Share sanitized reports, not environment files or credentials.",
+          "",
+        ]
+      : []),
+    "This report summarizes local assertions; it is not signed proof or a registry release confirmation.",
+    "",
+  ].join("\n");
+}
+
+export async function runAcceptanceReport(): Promise<AcceptanceEvidence> {
+  // Run both suites even when one rejects; reports omit exception details.
+  const results = await Promise.allSettled([
+    runLocalAcceptance(),
+    runDeliveryAcceptance(),
+  ]);
+  return summarizeAcceptance(
+    results[0].status === "fulfilled" ? results[0].value : undefined,
+    results[1].status === "fulfilled" ? results[1].value : undefined,
+  );
+}
+
+async function runCli(args: string[]): Promise<number> {
+  const usage =
+    "Usage: bun dist/acceptance-report.js [--json | --help]\n       bun dist/acceptance-report.js --from-reports LOCAL_JSON DELIVERY_JSON [--json]";
+  const options = args.filter((arg) => arg !== "--json");
+  const fromReports = options[0] === "--from-reports";
+  if (
+    fromReports
+      ? options.length !== 3 ||
+        options.slice(1).some((path) => !path || path.startsWith("--"))
+      : options.some((arg) => arg !== "--help")
+  ) {
+    console.error(usage);
+    return 1;
+  }
+  if (args.includes("--help")) {
+    console.log(
+      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again.\n--json  Print the summary as JSON instead.`,
+    );
+    return 0;
+  }
+  let report: AcceptanceEvidence;
+  if (fromReports) {
+    try {
+      const [local, delivery] = await Promise.all(
+        options.slice(1).map(async (path) => {
+          const text = await readFile(path, "utf8");
+          return parseArchivedJson(text);
+        }),
+      );
+      report = summarizeAcceptance(local, delivery);
+    } catch {
+      console.error("Could not read the saved acceptance reports as JSON.");
+      return 1;
+    }
+  } else {
+    report = await runAcceptanceReport();
+  }
+  console.log(
+    args.includes("--json")
+      ? JSON.stringify(report)
+      : formatAcceptanceEvidence(report),
+  );
+  return report.ok ? 0 : 1;
+}
+
+if (import.meta.main) process.exitCode = await runCli(process.argv.slice(2));

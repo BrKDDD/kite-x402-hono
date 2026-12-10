@@ -50,12 +50,10 @@ export function formatLogEntry(
     return JSON.stringify(entry);
   }
 
-  const statusStr =
-    entry.status >= 500
-      ? `\x1b[31m${entry.status}\x1b[0m`
-      : entry.status >= 400
-        ? `\x1b[33m${entry.status}\x1b[0m`
-        : `\x1b[32m${entry.status}\x1b[0m`;
+  const color = entry.status >= 500 ? 31 : entry.status >= 400 ? 33 : 32;
+  const statusStr = process.env.NO_COLOR
+    ? String(entry.status)
+    : `\x1b[${color}m${entry.status}\x1b[0m`;
 
   const clean = (value: string) =>
     Array.from(value, (ch) => {
@@ -88,28 +86,29 @@ export function createAccessLogger(
 
     const start = performance.now();
     await next();
-    const durationMs = Math.round((performance.now() - start) * 100) / 100;
-
-    const rawContentLength = c.res.headers.get("content-length");
-    const contentLength =
-      rawContentLength && /^\d+$/.test(rawContentLength)
-        ? Number(rawContentLength)
-        : null;
-
-    const entry: AccessLogEntry = {
-      timestamp: new Date().toISOString(),
-      requestId: c.res.headers.get("x-request-id") ?? "unknown",
-      method: c.req.method,
-      path,
-      status: c.res.status,
-      durationMs,
-      clientIp: resolveClientIp(c),
-      contentLength,
-      userAgent: c.req.header("user-agent") ?? null,
-    };
-
+    // 诊断字段准备与输出属于同一失败边界；应用执行仍在此边界之外。
     try {
-      sink(formatLogEntry(entry, format));
+      const durationMs = Math.round((performance.now() - start) * 100) / 100;
+
+      const rawContentLength = c.res.headers.get("content-length");
+      const contentLength =
+        rawContentLength && /^\d+$/.test(rawContentLength)
+          ? Number(rawContentLength)
+          : null;
+
+      const entry: AccessLogEntry = {
+        timestamp: new Date().toISOString(),
+        requestId: c.res.headers.get("x-request-id") ?? "unknown",
+        method: c.req.method,
+        path,
+        status: c.res.status,
+        durationMs,
+        clientIp: resolveClientIp(c),
+        contentLength,
+        userAgent: c.req.header("user-agent") ?? null,
+      };
+
+      void Promise.resolve(sink(formatLogEntry(entry, format))).catch(() => {});
     } catch {
       // Logging should never throw or disrupt response delivery
     }

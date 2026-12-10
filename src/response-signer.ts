@@ -24,19 +24,32 @@ function isHttpStatusCode(status: number): boolean {
   return Number.isInteger(status) && status >= 100 && status <= 599;
 }
 
+const isReceiptIdentifier = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_.:~-]{1,256}$/.test(value);
+
+// 签发和时效检查使用同一毫秒时间范围，避免NaN让未来/过期比较同时失效。
+const isReceiptTimestamp = (value: number): boolean =>
+  Number.isSafeInteger(value) && value >= 0;
+
 export class ResponseSigner {
   private secret: string;
   private keyId: string;
 
   constructor(options: ResponseSignerOptions) {
+    // 校验和安装同一个密钥值，避免有状态 getter 在校验后替换为短密钥。
+    const signingSecret = options.signingSecret;
+    const keyId = options.keyId ?? "kite-receipt-k1";
     if (
-      !options.signingSecret ||
-      Buffer.byteLength(options.signingSecret) < 32
+      typeof signingSecret !== "string" ||
+      Buffer.byteLength(signingSecret) < 32
     ) {
       throw new Error("signingSecret must be at least 32 bytes");
     }
-    this.secret = options.signingSecret;
-    this.keyId = options.keyId ?? "kite-receipt-k1";
+    if (!isReceiptIdentifier(keyId)) {
+      throw new Error("Invalid receipt identifier");
+    }
+    this.secret = signingSecret;
+    this.keyId = keyId;
   }
 
   /**
@@ -57,13 +70,11 @@ export class ResponseSigner {
   ): { receipt: ResponseReceipt; headerValue: string } {
     if (!isHttpStatusCode(statusCode))
       throw new Error("Invalid receipt HTTP status");
-    if (
-      ![paymentTxHash, requestId, this.keyId].every((v) =>
-        /^[A-Za-z0-9_.:~-]{1,256}$/.test(v),
-      )
-    )
+    if (!isReceiptIdentifier(paymentTxHash) || !isReceiptIdentifier(requestId))
       throw new Error("Invalid receipt identifier");
     const timestampMs = Date.now();
+    if (!isReceiptTimestamp(timestampMs))
+      throw new Error("Invalid receipt clock");
     const bodyHash = this.hashContent(responseBody);
     const signature = this.mac(
       paymentTxHash,
@@ -95,33 +106,49 @@ export class ResponseSigner {
     responseBody: string,
     maxAgeMs: number = 300_000,
   ): boolean {
+    if (!receipt || typeof receipt !== "object") return false;
+    // getter 可能逐次变化；时效、内容和 MAC 必须基于同一份回执快照。
+    const snapshot: ResponseReceipt = {
+      paymentTxHash: receipt.paymentTxHash,
+      requestId: receipt.requestId,
+      timestampMs: receipt.timestampMs,
+      statusCode: receipt.statusCode,
+      bodyHash: receipt.bodyHash,
+      signature: receipt.signature,
+    };
+    const now = Date.now();
     if (
-      !isHttpStatusCode(receipt.statusCode) ||
+      !isReceiptIdentifier(snapshot.paymentTxHash) ||
+      !isReceiptIdentifier(snapshot.requestId) ||
+      typeof snapshot.bodyHash !== "string" ||
+      typeof snapshot.signature !== "string" ||
+      !isHttpStatusCode(snapshot.statusCode) ||
       !Number.isFinite(maxAgeMs) ||
       maxAgeMs < 0 ||
-      !Number.isSafeInteger(receipt.timestampMs) ||
-      receipt.timestampMs > Date.now() ||
-      Date.now() - receipt.timestampMs > maxAgeMs
+      !isReceiptTimestamp(now) ||
+      !isReceiptTimestamp(snapshot.timestampMs) ||
+      snapshot.timestampMs > now ||
+      now - snapshot.timestampMs > maxAgeMs
     ) {
       return false; // 状态或时效不合法时，不能认证为有效回执。
     }
 
     const computedBodyHash = this.hashContent(responseBody);
-    if (computedBodyHash !== receipt.bodyHash) {
+    if (computedBodyHash !== snapshot.bodyHash) {
       return false; // Body mismatch
     }
 
     const expected = this.mac(
-      receipt.paymentTxHash,
-      receipt.requestId,
-      receipt.statusCode,
+      snapshot.paymentTxHash,
+      snapshot.requestId,
+      snapshot.statusCode,
       computedBodyHash,
-      receipt.timestampMs,
+      snapshot.timestampMs,
     );
-    if (!/^hmac_[a-f0-9]{64}$/.test(receipt.signature)) return false;
+    if (!/^hmac_[a-f0-9]{64}$/.test(snapshot.signature)) return false;
     return timingSafeEqual(
       Buffer.from(expected),
-      Buffer.from(receipt.signature),
+      Buffer.from(snapshot.signature),
     );
   }
   private mac(

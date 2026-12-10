@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add three POST-only HTTP diagnostic acceptance checks; summary schema 2 requires all 21 checks and rejects old inputs missing POST evidence.
+
+- Add explicit challenge CLI POST and bounded UTF-8 JSON file input with redacted errors and subprocess integration tests.
+
+- Extend the challenge checker library with explicit POST and optional validated JSON text (16 KiB UTF-8), preserving GET defaults and redacted reports.
+
+- Add fixed acceptance check reason codes and failure-only troubleshooting guidance, with a bilingual reproduction and sharing runbook.
+
+- Add shareable Markdown/JSON acceptance summaries with a versioned allowlist projection, strict complete-check aggregation and CI artifacts.
+
+- Extend simulated delivery acceptance with cached paid retries, upstream failure recovery and refused-nonce reuse checks under an explicit nonce guard; report per-scenario cumulative retry traces.
+
+- Add standalone simulated delivery acceptance for unpaid/rejected/successful requests, upstream failures and settlement refusal, with HTTP outcomes, ordered call traces and CI evidence.
+
 - Add repeatable local simulated acceptance combining configuration, service and unpaid challenge diagnostics, negative policy assertions, ephemeral server cleanup and CI JSON evidence.
 
 - Make challenge deadlines independent of injected fetch abort support; add caller cancellation with redacted `cancelled` reports, late-response cleanup and listener removal.

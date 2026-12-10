@@ -19,7 +19,7 @@ import {
   createRateLimiterMiddleware,
   type RateLimiterOptions,
 } from "./rate-limiter.js";
-import { evaluateIpFilter } from "./firewall.js";
+import { createIpFirewall } from "./firewall.js";
 import { IdempotencyCache } from "./idempotency.js";
 import { PaymentNonceReplayGuard } from "./nonce-guard.js";
 import { createPaymentProtection } from "./payment-protection.js";
@@ -36,17 +36,26 @@ export interface AppOptions {
   logSink?: ((line: string) => void) | undefined;
 }
 
+function sampleMemory() {
+  const { rss, heapUsed, heapTotal } = process.memoryUsage();
+  return { rss, heap_used: heapUsed, heap_total: heapTotal };
+}
+
 export function createApp(
   config: Config = loadConfig(),
   options: AppOptions = {},
 ): Hono {
+  // SDK 报价在此时安装；后续发现信息与转发也须使用同一份配置，避免调用方修改造成漂移。
+  config = { ...config, chain: { ...config.chain } };
   const app = new Hono();
   const getClientIp = options.clientIp ?? clientIpResolver(config);
 
   // Attach standard security headers to protect against MIME-sniffing,
   // clickjacking, and XSS across all routes.
   app.use("*", secureHeaders());
-  const startTime = Date.now();
+  const startedAtMs = performance.now();
+  const uptimeSeconds = () =>
+    Math.floor((performance.now() - startedAtMs) / 1000);
   let totalRequests = 0;
   let activeRequests = 0;
   const statusCounts: Record<string, number> = {};
@@ -144,13 +153,14 @@ export function createApp(
       return corsMiddleware(c, async () => {});
     });
   }
-  if (config.firewallAllowlist?.length || config.firewallBlocklist?.length) {
+  const checkFirewall = createIpFirewall({
+    allowlist: config.firewallAllowlist,
+    blocklist: config.firewallBlocklist,
+  });
+  if (checkFirewall) {
     app.use("/v1/*", async (c, next) => {
       const ip = getClientIp(c);
-      const verdict = evaluateIpFilter(ip, {
-        allowlist: config.firewallAllowlist,
-        blocklist: config.firewallBlocklist,
-      });
+      const verdict = checkFirewall(ip);
       if (!verdict.allowed)
         return c.json(
           {
@@ -209,7 +219,7 @@ export function createApp(
     );
   }
   let active = 0;
-  const startedAt = Date.now();
+  let peakActive = 0;
   const metrics = {
     total: 0,
     successful: 0,
@@ -246,6 +256,7 @@ export function createApp(
       return c.json({ error: "service_busy" }, 503);
     }
     active++;
+    peakActive = Math.max(peakActive, active);
     try {
       await next();
     } finally {
@@ -258,6 +269,17 @@ export function createApp(
       url: config.facilitatorUrl,
       timeoutMs: facilitatorTimeoutMs,
     });
+  // 仅共享本实例 /readyz 当前在途的能力查询；完成即清除，不缓存结果或合并付款初始化。
+  let readinessQuery: ReturnType<FacilitatorClient["getSupported"]> | undefined;
+  const supportedForReadiness = () => {
+    readinessQuery ??= Promise.resolve()
+      // 保留方法接收者，并让同步抛错也进入原有的503失败边界。
+      .then(() => facilitator.getSupported())
+      .finally(() => {
+        readinessQuery = undefined;
+      });
+    return readinessQuery;
+  };
   const countRequestTooLarge = () => {
     metrics.tooLarge++;
   };
@@ -296,12 +318,16 @@ export function createApp(
   // Initialize lazily so /healthz never needs network access and startup errors stay request-scoped.
   let initialization: Promise<void> | undefined;
   app.get("/healthz", (c) =>
-    c.json({
-      ok: true,
-      network: config.chain.network,
-      asset: config.chain.symbol,
-      price: `$${config.price}`,
-    }),
+    c.json(
+      {
+        ok: true,
+        network: config.chain.network,
+        asset: config.chain.symbol,
+        price: `$${config.price}`,
+      },
+      200,
+      { "cache-control": "no-store" },
+    ),
   );
   // Standard Kubernetes liveness probe (independent of facilitator and network dependencies)
   app.get("/livez", (c) =>
@@ -318,17 +344,13 @@ export function createApp(
   app.get("/metrics", (c) =>
     c.json(
       {
-        uptime_seconds: Math.floor((Date.now() - startTime) / 1000),
+        uptime_seconds: uptimeSeconds(),
         total_requests: totalRequests,
         active_requests: activeRequests,
         status_counts: statusCounts,
         network: config.chain.network,
         asset: config.chain.symbol,
-        memory: {
-          rss: process.memoryUsage().rss,
-          heap_used: process.memoryUsage().heapUsed,
-          heap_total: process.memoryUsage().heapTotal,
-        },
+        memory: sampleMemory(),
       },
       200,
       { "cache-control": "no-store" },
@@ -374,7 +396,21 @@ export function createApp(
     }
     let supported;
     try {
-      supported = await facilitator.getSupported();
+      supported = await supportedForReadiness();
+      // 远端 JSON 不受 TypeScript 类型约束；畸形能力数据也属于依赖不可用。
+      if (
+        !supported ||
+        !Array.isArray(supported.kinds) ||
+        supported.kinds.some(
+          (kind) =>
+            !kind ||
+            typeof kind.network !== "string" ||
+            typeof kind.scheme !== "string" ||
+            !Number.isSafeInteger(kind.x402Version) ||
+            kind.x402Version < 1,
+        )
+      )
+        throw new Error("Invalid facilitator supported response");
     } catch {
       return c.json({ ok: false, error: "facilitator_unavailable" }, 503, {
         "cache-control": "no-store",
@@ -413,10 +449,11 @@ export function createApp(
     c.json(
       {
         ok: true,
-        uptime_seconds: Math.floor((Date.now() - startedAt) / 1000),
+        uptime_seconds: uptimeSeconds(),
         capacity: {
           limit: capacity,
           active,
+          peak_active: peakActive,
         },
         traffic: {
           total: metrics.total,

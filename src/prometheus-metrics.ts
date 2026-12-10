@@ -28,6 +28,9 @@ export class PrometheusMetricsExporter {
   }
 
   public incPaymentVerified(success: boolean): void {
+    // 外部JSON的字符串或对象真值不能代替明确结果，校验失败时不增加观测次数。
+    if (typeof success !== "boolean")
+      throw new TypeError("Verification result must be a boolean");
     this.paymentsVerified += 1;
     if (!success) {
       this.verifyFailures += 1;
@@ -35,7 +38,12 @@ export class PrometheusMetricsExporter {
   }
 
   public incPaymentSettled(amountAtomic: bigint, success: boolean): void {
+    if (typeof amountAtomic !== "bigint")
+      throw new TypeError("Settled volume must be a bigint");
     if (amountAtomic < 0n) throw new Error("Negative settled volume");
+    // 金额与结果都合法后才能改计数，避免异常结果污染成功数、失败数或累计量。
+    if (typeof success !== "boolean")
+      throw new TypeError("Settlement result must be a boolean");
     if (success) {
       this.paymentsSettled += 1;
       this.settledVolume += amountAtomic;
@@ -83,6 +91,10 @@ export class PrometheusMetricsExporter {
         "# HELP x402_avg_latency_milliseconds Average latency of facilitator operations",
         "# TYPE x402_avg_latency_milliseconds gauge",
         `x402_avg_latency_milliseconds ${avgLatency.toFixed(2)}`,
+        "# HELP x402_facilitator_duration_seconds Observed facilitator operation durations in seconds",
+        "# TYPE x402_facilitator_duration_seconds summary",
+        `x402_facilitator_duration_seconds_sum ${this.totalLatencyMs / 1000}`,
+        `x402_facilitator_duration_seconds_count ${this.latencyObservations}`,
       ].join("\n") + "\n"
     );
   }

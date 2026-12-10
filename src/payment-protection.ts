@@ -17,6 +17,26 @@ interface Scope {
   lease?: Lease;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const nonEmptyString = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : undefined;
+
+const readAuthorization = (
+  value: unknown,
+): Record<string, unknown> | undefined => {
+  if (!isRecord(value) || !isRecord(value.payload)) return undefined;
+  return isRecord(value.payload.authorization)
+    ? value.payload.authorization
+    : undefined;
+};
+
+const isNullBodyResponse = (method: string, status: number): boolean =>
+  method === "HEAD" || [204, 205, 304].includes(status);
+
 export function createPaymentProtection(
   base: FacilitatorClient,
   config: Config,
@@ -47,11 +67,11 @@ export function createPaymentProtection(
       const result = await base.verify(payload, requirements);
       const scope = storage.getStore();
       if (result.isValid && guard && scope) {
-        const authorization = payload.payload.authorization as
-          | { from?: string; nonce?: string }
-          | undefined;
-        const payer = result.payer ?? authorization?.from;
-        const nonce = authorization?.nonce;
+        const authorization = readAuthorization(payload);
+        const rawPayer =
+          result.payer !== undefined ? result.payer : authorization?.from;
+        const payer = nonEmptyString(rawPayer);
+        const nonce = nonEmptyString(authorization?.nonce);
         const reservation = payer && nonce ? guard.reserve(payer, nonce) : null;
         if (!payer || !nonce || !reservation) {
           return {
@@ -76,7 +96,8 @@ export function createPaymentProtection(
 
   async function run(c: Context, next: () => Promise<Response | void>) {
     const rawKey = c.req.header("idempotency-key");
-    if (rawKey && !cache.validateKey(rawKey))
+    // 显式空字段也须校验；只有真正未传键时才允许不启用可选重放缓存。
+    if (rawKey !== undefined && !cache.validateKey(rawKey))
       return c.json({ error: "invalid_idempotency_key" }, 400);
     const signature =
       c.req.header("payment-signature") ?? c.req.header("x-payment");
@@ -129,8 +150,7 @@ export function createPaymentProtection(
         headers.set("idempotent-replayed", "true");
         headers.set("cache-control", "no-store");
         return new Response(
-          c.req.method === "HEAD" ||
-          [204, 205].includes(state.response.statusCode)
+          isNullBodyResponse(c.req.method, state.response.statusCode)
             ? null
             : (state.response.body as BodyInit),
           {
@@ -144,17 +164,15 @@ export function createPaymentProtection(
     try {
       // Exact, previously settled retries have already returned above. Cache
       // misses still obey nonce protection, including when the user key changes.
-      if (guard && signature) {
+      if (guard && signature && signature.length <= 65536) {
         try {
-          const parsed = JSON.parse(
+          const parsed: unknown = JSON.parse(
             Buffer.from(signature, "base64").toString(),
-          ) as any;
-          const auth = parsed?.payload?.authorization;
-          if (
-            auth?.from &&
-            auth?.nonce &&
-            guard.check(auth.from, auth.nonce) === "CONSUMED"
-          ) {
+          );
+          const auth = readAuthorization(parsed);
+          const payer = nonEmptyString(auth?.from);
+          const nonce = nonEmptyString(auth?.nonce);
+          if (payer && nonce && guard.check(payer, nonce) === "CONSUMED") {
             return c.json(
               {
                 error: "payment_nonce_replay_detected",
@@ -172,12 +190,18 @@ export function createPaymentProtection(
       const response = result instanceof Response ? result : c.res;
       if (
         key &&
-        response.status >= 200 &&
-        response.status < 300 &&
+        ((response.status >= 200 && response.status < 300) ||
+          response.status === 304) &&
         response.headers.has("payment-response")
       ) {
-        const body = new Uint8Array(await response.clone().arrayBuffer());
-        cache.complete(key, response.status, response.headers, body);
+        try {
+          const body = isNullBodyResponse(c.req.method, response.status)
+            ? new Uint8Array()
+            : new Uint8Array(await response.clone().arrayBuffer());
+          cache.complete(key, response.status, response.headers, body);
+        } catch {
+          // Settlement already succeeded; never replace a paid response if caching fails.
+        }
       }
       return result;
     } finally {

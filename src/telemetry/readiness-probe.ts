@@ -5,8 +5,9 @@ export interface ProbeResult {
 }
 
 export class CachedReadinessProbe {
-  private lastResult: ProbeResult | null = null;
-  private ttlMs: number;
+  private lastResult: { snapshot: ProbeResult; expiresAt: number } | null =
+    null;
+  private readonly ttlMs: number;
 
   constructor(ttlMs = 5000) {
     if (!Number.isSafeInteger(ttlMs) || ttlMs < 1)
@@ -16,9 +17,9 @@ export class CachedReadinessProbe {
 
   /** Returns a fresh snapshot or null; expired readiness is never served. */
   public getCachedOrStale(): ProbeResult | null {
-    if (!this.lastResult) return null;
-    if (Date.now() - this.lastResult.checkedAt >= this.ttlMs) return null;
-    return structuredClone(this.lastResult);
+    if (!this.lastResult || performance.now() >= this.lastResult.expiresAt)
+      return null;
+    return structuredClone(this.lastResult.snapshot);
   }
 
   public recordStatus(
@@ -30,7 +31,10 @@ export class CachedReadinessProbe {
       checkedAt: Date.now(),
       details: { ...details },
     };
-    this.lastResult = result;
+    this.lastResult = {
+      snapshot: result,
+      expiresAt: performance.now() + this.ttlMs,
+    };
     return structuredClone(result);
   }
 }

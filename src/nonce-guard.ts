@@ -52,6 +52,7 @@ export class PaymentNonceReplayGuard {
   private readonly sweepIntervalMs: number;
   private readonly entries = new Map<string, NonceEntry>();
   private lastSweepAt = Number.NEGATIVE_INFINITY;
+  private lastObservedTime = Number.NEGATIVE_INFINITY;
   private sweepRuns = 0;
 
   constructor(options: NonceGuardOptions = {}) {
@@ -75,8 +76,24 @@ export class PaymentNonceReplayGuard {
     return this.sweepRuns;
   }
 
+  private assertFiniteTime(now: number): void {
+    // 非法时钟不能把永不到期的在途锁误判为过期，或写入无法比较的期限。
+    if (!Number.isFinite(now))
+      throw new Error("Nonce guard time must be finite");
+  }
+
+  private observeTime(now: number): number {
+    this.assertFiniteTime(now);
+    // 所有读写共享已观察时间；结算时的回拨不能缩短消费保留期或恢复旧状态。
+    this.lastObservedTime = Math.max(this.lastObservedTime, now);
+    return this.lastObservedTime;
+  }
+
   private buildKey(payer: string, nonce: string): string {
-    return `${payer.trim().toLowerCase()}:${nonce.trim().toLowerCase()}`;
+    return JSON.stringify([
+      payer.trim().toLowerCase(),
+      nonce.trim().toLowerCase(),
+    ]);
   }
 
   /**
@@ -88,6 +105,7 @@ export class PaymentNonceReplayGuard {
     nonce: string,
     now: number = Date.now(),
   ): boolean {
+    now = this.observeTime(now);
     this.sweepIfDue(now);
     const key = this.buildKey(payer, nonce);
     const existing = this.entries.get(key);
@@ -130,6 +148,7 @@ export class PaymentNonceReplayGuard {
     return {
       commit: (at = Date.now()) => {
         if (this.entries.get(key) !== entry) return;
+        at = this.observeTime(at);
         entry.status = "CONSUMED";
         entry.expiresAt = at + this.consumedTtlMs;
       },
@@ -144,6 +163,7 @@ export class PaymentNonceReplayGuard {
    * Retains the nonce for consumedTtlMs when settlement begins or succeeds.
    */
   public commit(payer: string, nonce: string, now: number = Date.now()): void {
+    now = this.observeTime(now);
     const key = this.buildKey(payer, nonce);
     if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
       // Dropping a consumed nonce would report it AVAILABLE on a later lookup,
@@ -176,6 +196,7 @@ export class PaymentNonceReplayGuard {
     nonce: string,
     now: number = Date.now(),
   ): NonceStatus {
+    now = this.observeTime(now);
     const key = this.buildKey(payer, nonce);
     const existing = this.entries.get(key);
     if (!existing || existing.expiresAt <= now) {
@@ -188,6 +209,7 @@ export class PaymentNonceReplayGuard {
    * Returns current count of active tracked nonces.
    */
   public size(now: number = Date.now()): number {
+    now = this.observeTime(now);
     this.cleanExpired(now);
     return this.entries.size;
   }

@@ -32,7 +32,7 @@ const checks: Record<string, string> = {
   UPSTREAM_AUTH_HEADER:
     "Use a valid non-reserved application authentication header name.",
   UPSTREAM_AUTH_VALUE:
-    "Remove embedded CR, LF or NUL characters from the credential.",
+    "Use a Latin-1 HTTP header value without CR, LF or NUL characters.",
   PORT: "Use an integer from 1 to 65535.",
   UPSTREAM_TIMEOUT_MS: "Use an integer from 1 to 120000 milliseconds.",
   MAX_BODY_BYTES: "Use an integer from 1 to 16777216 bytes.",
@@ -88,17 +88,46 @@ export function checkConfig(
         message:
           "Forwarded claims are trusted without peer CIDR restrictions; use an isolated ingress that replaces client headers.",
       });
-    if (config.rateLimitBurst && !config.rateLimitRps)
+    // CIDR列表不会启用转发头信任；提醒部署者该设置尚未参与身份解析。
+    if (!config.trustProxyHeaders && config.trustedProxyCidrs?.length)
       report.warnings.push({
-        field: "RATE_LIMIT_BURST",
+        field: "TRUSTED_PROXY_CIDRS",
         message:
-          "Burst is configured but RATE_LIMIT_RPS is unset; built-in rate limiting is disabled.",
+          "Configured proxy CIDRs are ignored while TRUST_PROXY_HEADERS is disabled; the gateway uses the socket peer. Enable forwarded-header trust only behind an ingress that replaces client headers.",
       });
+    const { rateLimitBurst, rateLimitRps } = config;
+    if (rateLimitBurst !== undefined) {
+      if (rateLimitRps === undefined)
+        report.warnings.push({
+          field: "RATE_LIMIT_BURST",
+          message:
+            "Burst is configured but RATE_LIMIT_RPS is unset; built-in rate limiting is disabled.",
+        });
+      else if (rateLimitBurst < rateLimitRps)
+        report.warnings.push({
+          field: "RATE_LIMIT_BURST",
+          message:
+            "Startup ignores a burst below RATE_LIMIT_RPS and uses the default burst. Set RATE_LIMIT_BURST at least as high as RATE_LIMIT_RPS to apply it.",
+        });
+    }
     if (config.maintenanceMode)
       report.warnings.push({
         field: "MAINTENANCE_MODE",
         message:
           "Maintenance mode is enabled: paid routes and readiness return 503.",
+      });
+    const logFormat = env.LOG_FORMAT?.trim();
+    if (logFormat && logFormat !== "json" && logFormat !== "dev")
+      report.warnings.push({
+        field: "LOG_FORMAT",
+        message: "Use json or dev; startup uses json for unsupported values.",
+      });
+    const logEnabled = env.LOG_ENABLED?.trim();
+    if (logEnabled && logEnabled !== "true" && logEnabled !== "false")
+      report.warnings.push({
+        field: "LOG_ENABLED",
+        message:
+          "Use true or false; startup leaves access logging enabled for unsupported values.",
       });
     report.ok = true;
   } catch {

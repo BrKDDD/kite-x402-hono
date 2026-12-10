@@ -33,6 +33,8 @@ const blocked = new Set([
 
 export function cleanHeaders(source: Headers, authHeader: string): Headers {
   const headers = new Headers(source);
+  // Headers 的键已转小写；配置名称也须按 HTTP 大小写无关规则比较，避免透传调用方认证值。
+  const normalizedAuthHeader = authHeader.toLowerCase();
   const connectionTokens = (headers.get("connection") ?? "")
     .split(",")
     .map((token) => token.trim().toLowerCase());
@@ -41,7 +43,7 @@ export function cleanHeaders(source: Headers, authHeader: string): Headers {
       blocked.has(key) ||
       (key === "x-request-id" &&
         !REQUEST_ID_PATTERN.test(headers.get(key) ?? "")) ||
-      key === authHeader ||
+      key === normalizedAuthHeader ||
       connectionTokens.includes(key) ||
       key.startsWith("x402-") ||
       key.startsWith("access-control-")
@@ -59,15 +61,29 @@ export async function readLimited(
   limit: number,
   signal?: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError("Invalid read limit");
   if (!stream) return new Uint8Array();
   const reader = stream.getReader();
   let completed = false;
   let cancelled = false;
+  let resolveAborted: (() => void) | undefined;
+  const ABORTED = Symbol("aborted");
+  const aborted = signal
+    ? new Promise<typeof ABORTED>((resolve) => {
+        resolveAborted = () => resolve(ABORTED);
+      })
+    : undefined;
   const cancel = () => {
     if (cancelled) return;
     cancelled = true;
-    // Cleanup belongs to the stream producer and must not block a failure response.
-    void reader.cancel().catch(() => {});
+    resolveAborted?.();
+    // Cleanup belongs to the stream producer and must not replace the read diagnostic.
+    try {
+      void reader.cancel()?.catch(() => {});
+    } catch {
+      /* best effort */
+    }
   };
   signal?.addEventListener("abort", cancel, { once: true });
   const chunks: Uint8Array[] = [];
@@ -75,7 +91,16 @@ export async function readLimited(
   try {
     while (true) {
       signal?.throwIfAborted();
-      const { done, value } = await reader.read();
+      const readPromise = reader.read();
+      if (aborted) void readPromise.catch(() => {});
+      const step = aborted
+        ? await Promise.race([readPromise, aborted])
+        : await readPromise;
+      if (step === ABORTED) {
+        signal!.throwIfAborted();
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
+      const { done, value } = step;
       signal?.throwIfAborted();
       if (done) {
         completed = true;
@@ -85,12 +110,17 @@ export async function readLimited(
       if (size > limit) {
         throw new BodyTooLarge();
       }
-      chunks.push(value);
+      // 生产者可能复用缓冲区；消费时复制字节，且不能使用 Buffer.slice 的共享视图。
+      chunks.push(new Uint8Array(value));
     }
   } finally {
     signal?.removeEventListener("abort", cancel);
     if (!completed) cancel();
-    reader.releaseLock();
+    try {
+      reader.releaseLock();
+    } catch {
+      /* best effort */
+    }
   }
   const output = new Uint8Array(size);
   let offset = 0;
@@ -99,6 +129,14 @@ export async function readLimited(
     offset += chunk.byteLength;
   }
   return output;
+}
+
+function cancelResponseBody(response: Response): void {
+  try {
+    void response.body?.cancel()?.catch(() => {});
+  } catch {
+    /* best effort */
+  }
 }
 
 export async function proxy(
@@ -155,15 +193,58 @@ export async function proxy(
   if (request.signal.aborted) controller.abort();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
   try {
-    const upstream = await fetchUpstream(
-      new Request(target, {
-        method: request.method,
-        headers,
-        ...(body ? { body } : {}),
-        signal: controller.signal,
-        redirect: "manual",
-      }),
+    // A pre-aborted caller must not reach a custom transport: admission can have
+    // side effects even when the returned promise observes the abort signal.
+    if (controller.signal.aborted)
+      return Response.json(
+        { error: "upstream_timeout_or_abort" },
+        { status: 504 },
+      );
+
+    const ABORTED = Symbol("aborted");
+    let stopWaitingForAbort = () => {};
+    const aborted = new Promise<typeof ABORTED>((resolve) => {
+      const onControllerAbort = () => resolve(ABORTED);
+      controller.signal.addEventListener("abort", onControllerAbort, {
+        once: true,
+      });
+      stopWaitingForAbort = () =>
+        controller.signal.removeEventListener("abort", onControllerAbort);
+    });
+    const upstreamPromise = Promise.resolve(
+      fetchUpstream(
+        new Request(target, {
+          method: request.method,
+          headers,
+          ...(body ? { body } : {}),
+          signal: controller.signal,
+          redirect: "manual",
+        }),
+      ),
     );
+    let upstream: Response;
+    try {
+      const settled = await Promise.race([
+        upstreamPromise.then((value) => ({
+          kind: "response" as const,
+          value,
+        })),
+        aborted.then(() => ({ kind: "aborted" as const })),
+      ]);
+      if (settled.kind === "aborted") {
+        // The transport is not required to honour its signal. If it eventually
+        // settles, cancel a late body and observe a late rejection so neither
+        // leaks into the gateway response or the process.
+        void upstreamPromise.then(cancelResponseBody, () => {});
+        return Response.json(
+          { error: "upstream_timeout_or_abort" },
+          { status: 504 },
+        );
+      }
+      upstream = settled.value;
+    } finally {
+      stopWaitingForAbort();
+    }
     // Only 304 is a supported non-2xx success; refuse other 3xx without settlement.
     // Never follow redirects with the injected credential.
     if (
@@ -171,7 +252,7 @@ export async function proxy(
       upstream.status < 400 &&
       upstream.status !== 304
     ) {
-      void upstream.body?.cancel().catch(() => {});
+      cancelResponseBody(upstream);
       return Response.json(
         { error: "upstream_redirect_refused" },
         { status: 502 },

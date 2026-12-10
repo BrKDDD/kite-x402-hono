@@ -42,15 +42,21 @@ export const DEFAULT_FEE_TIERS: FeeTier[] = [
 export class TieredFeeScheduler {
   private tiers: FeeTier[];
   private epochTtlMs: number;
+  // 按最近成功记账的单调时间排列；读取不续期，更新客户时移动到末尾。
   private clientVolumes: Map<string, ClientVolumeRecord> = new Map();
+  private lastObservedNow = Number.NEGATIVE_INFINITY;
 
   constructor(options: TieredFeeSchedulerOptions = {}) {
     this.epochTtlMs = options.epochTtlMs ?? 30 * 24 * 60 * 60 * 1000;
     if (!Number.isFinite(this.epochTtlMs) || this.epochTtlMs <= 0)
       throw new Error("Invalid volume TTL");
-    const unsortedTiers = options.tiers ?? DEFAULT_FEE_TIERS;
+    // 阈值也使用同一份快照校验和排序，避免 getter 在校验后替换 bigint。
+    const unsortedTiers = (options.tiers ?? DEFAULT_FEE_TIERS).map((tier) => ({
+      ...tier,
+    }));
     for (const tier of unsortedTiers)
       if (
+        typeof tier.minCumulativeVolumeAtomic !== "bigint" ||
         tier.minCumulativeVolumeAtomic < 0n ||
         !Number.isInteger(tier.discountBps) ||
         tier.discountBps < 0 ||
@@ -58,11 +64,21 @@ export class TieredFeeScheduler {
       )
         throw new Error("Invalid fee tier");
     // Sort descending by minCumulativeVolumeAtomic for waterfall evaluation
-    this.tiers = unsortedTiers
-      .map((tier) => ({ ...tier }))
-      .sort((a, b) =>
-        b.minCumulativeVolumeAtomic > a.minCumulativeVolumeAtomic ? 1 : -1,
-      );
+    this.tiers = unsortedTiers.sort((a, b) =>
+      b.minCumulativeVolumeAtomic > a.minCumulativeVolumeAtomic
+        ? 1
+        : b.minCumulativeVolumeAtomic < a.minCumulativeVolumeAtomic
+          ? -1
+          : 0,
+    );
+  }
+
+  private currentNow(): number {
+    const observed = Date.now();
+    if (!Number.isFinite(observed))
+      throw new Error("Invalid fee scheduler clock");
+    this.lastObservedNow = Math.max(this.lastObservedNow, observed);
+    return this.lastObservedNow;
   }
 
   /**
@@ -74,11 +90,16 @@ export class TieredFeeScheduler {
   ): ClientVolumeRecord {
     if (!clientAddress) throw new Error("Missing client");
     const key = clientAddress.toLowerCase();
-    const now = Date.now();
+    // JavaScript 调用方也必须满足 bigint 契约，避免把可转换值写入累计账目。
+    if (typeof settledAmountAtomic !== "bigint")
+      throw new Error("Settled amount must be a bigint");
     if (settledAmountAtomic < 0n) throw new Error("Negative settled amount");
-    for (const [id, r] of this.clientVolumes)
-      if (now - r.lastUpdatedMs > this.epochTtlMs)
-        this.clientVolumes.delete(id);
+    const now = this.currentNow();
+    for (const [id, r] of this.clientVolumes) {
+      // 最旧记录仍存活时，其后也都未过期；沿用原减法和严格大于的边界。
+      if (!(now - r.lastUpdatedMs > this.epochTtlMs)) break;
+      this.clientVolumes.delete(id);
+    }
     if (!this.clientVolumes.has(key) && this.clientVolumes.size >= 10000)
       throw new Error("Client capacity reached");
     let record = this.clientVolumes.get(key);
@@ -96,6 +117,8 @@ export class TieredFeeScheduler {
       record.lastUpdatedMs = now;
     }
 
+    // currentNow不会倒退；先移除旧位置，保证更新后的时间与Map顺序始终一致。
+    this.clientVolumes.delete(key);
     this.clientVolumes.set(key, record);
     return { ...record };
   }
@@ -109,14 +132,11 @@ export class TieredFeeScheduler {
   ): TierEvaluation {
     if (!clientAddress) throw new Error("Missing client");
     const key = clientAddress.toLowerCase();
-    const now = Date.now();
-    const record = this.clientVolumes.get(key);
-
     const activeVolume =
-      record && now - record.lastUpdatedMs <= this.epochTtlMs
-        ? record.cumulativeVolumeAtomic
-        : 0n;
+      this.getActiveRecord(key)?.cumulativeVolumeAtomic ?? 0n;
 
+    if (typeof baseAmountAtomic !== "bigint")
+      throw new Error("Fee amount must be a bigint");
     if (baseAmountAtomic < 0n) throw new Error("Negative fee");
     // Find the matching tier
     let activeTier: FeeTier = {
@@ -147,13 +167,24 @@ export class TieredFeeScheduler {
   }
 
   /**
-   * Retrieves client record.
+   * Returns a snapshot of the client record while its volume is active.
    */
   public getClientRecord(
     clientAddress: string,
   ): ClientVolumeRecord | undefined {
-    const record = this.clientVolumes.get(clientAddress.toLowerCase());
+    const record = this.getActiveRecord(clientAddress.toLowerCase());
     return record ? { ...record } : undefined;
+  }
+
+  private getActiveRecord(key: string): ClientVolumeRecord | undefined {
+    const now = this.currentNow();
+    const record = this.clientVolumes.get(key);
+    if (!record) return undefined;
+    if (now - record.lastUpdatedMs > this.epochTtlMs) {
+      this.clientVolumes.delete(key);
+      return undefined;
+    }
+    return record;
   }
 
   /**

@@ -1,4 +1,4 @@
-import { resolveNetwork, type KiteNetwork } from "./networks.js";
+import { parsePrice, resolveNetwork, type KiteNetwork } from "./networks.js";
 import { readLimited } from "./proxy.js";
 
 export interface ServiceProbeOptions {
@@ -38,14 +38,27 @@ const paths = ["/healthz", "/readyz", "/.well-known/x402"] as const;
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function discard(response: Response | undefined): void {
+  // Cleanup must never replace an endpoint diagnostic, even for a custom fetch response.
+  // Read the body getter inside the guard so a hostile Response cannot escape either.
+  try {
+    void response?.body?.cancel().catch(() => {});
+  } catch {
+    /* best effort */
+  }
+}
 function validate(
   path: string,
   body: unknown,
   chain: KiteNetwork,
   status: number,
 ): ServiceProbeCode {
-  if (!object(body)) return "invalid_response";
-  if (path === "/readyz" && status === 503 && body.ok === false) {
+  if (
+    path === "/readyz" &&
+    status === 503 &&
+    object(body) &&
+    body.ok === false
+  ) {
     if (
       body.error === "maintenance_mode" ||
       body.error === "facilitator_unavailable" ||
@@ -54,7 +67,8 @@ function validate(
       return body.error;
   }
   if (status !== 200) return "http_error";
-  if (typeof body.network !== "string") return "invalid_response";
+  if (!object(body) || typeof body.network !== "string")
+    return "invalid_response";
   if (body.network !== chain.network) return "network_mismatch";
   if (path !== "/.well-known/x402") {
     if (body.ok !== true) return "invalid_response";
@@ -80,6 +94,19 @@ function validate(
     /^0x0{40}$/i.test(body.pricing.payTo)
   )
     return "invalid_response";
+  // 已提供的美元字段必须与同一网络的原子金额一致；省略该可选字段仍兼容旧响应。
+  if ("usd" in body.pricing) {
+    if (typeof body.pricing.usd !== "string") return "invalid_response";
+    try {
+      if (
+        BigInt(parsePrice(body.pricing.usd, chain).amount) !==
+        BigInt(body.pricing.atomicAmount)
+      )
+        return "invalid_response";
+    } catch {
+      return "invalid_response";
+    }
+  }
   return "ok";
 }
 
@@ -118,17 +145,32 @@ export async function probeService(
   const checks = await Promise.all(
     paths.map(async (path): Promise<ServiceEndpointResult> => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let expire!: () => void;
+      const deadline = new Promise<never>((_, reject) => {
+        expire = reject;
+      });
+      const timer = setTimeout(() => {
+        controller.abort();
+        expire();
+      }, timeoutMs);
       let response: Response | undefined;
       let code: ServiceProbeCode;
       try {
-        response = await fetchFn(new URL(path, url.origin).href, {
-          method: "GET",
-          redirect: "manual",
-          credentials: "omit",
-          headers: { Accept: "application/json" },
-          signal: controller.signal,
+        const pending = Promise.resolve(
+          fetchFn(new URL(path, url.origin).href, {
+            method: "GET",
+            redirect: "manual",
+            credentials: "omit",
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          }),
+        ).then((result) => {
+          // The report may already be complete when a custom fetch returns.
+          if (controller.signal.aborted)
+            void result.body?.cancel().catch(() => {});
+          return result;
         });
+        response = await Promise.race([pending, deadline]);
         if (response.status >= 300 && response.status < 400) code = "redirect";
         else if (
           response.status !== 200 &&
@@ -143,7 +185,7 @@ export async function probeService(
           );
           code = validate(
             path,
-            JSON.parse(new TextDecoder().decode(bytes)),
+            JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
             chain,
             response.status,
           );
@@ -151,13 +193,15 @@ export async function probeService(
       } catch {
         code = controller.signal.aborted
           ? "timeout"
-          : response
-            ? "invalid_response"
-            : "unreachable";
+          : response?.status === 503
+            ? "http_error"
+            : response
+              ? "invalid_response"
+              : "unreachable";
       } finally {
         clearTimeout(timer);
         // Do not wait for a remote producer's cancellation to complete.
-        void response?.body?.cancel().catch(() => {});
+        discard(response);
       }
       return {
         path,

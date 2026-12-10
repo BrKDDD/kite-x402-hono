@@ -31,6 +31,42 @@ describe("readiness-probe", () => {
     }
   });
 
+  test("a cache hit cannot satisfy a concurrent forced refresh", async () => {
+    let status = 200;
+    let requests = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => {
+        requests++;
+        return new Response(null, { status });
+      },
+    });
+    try {
+      const probe = new ReadinessProbe({ cacheTtlMs: 60000 }).addTarget({
+        name: "upstream",
+        url: server.url.href,
+      });
+      expect((await probe.check()).status).toBe("UP");
+      status = 503;
+      const [cached, forced, joined] = await Promise.all([
+        probe.check(),
+        probe.check(true),
+        probe.check(),
+      ]);
+      expect(cached).toMatchObject({ cached: true, status: "UP" });
+      expect(forced).toMatchObject({ cached: false, status: "DOWN" });
+      expect(joined).toEqual(forced);
+      expect(requests).toBe(2);
+      expect(await probe.check()).toMatchObject({
+        cached: true,
+        status: "DOWN",
+      });
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("handles unreachable target gracefully and reports DOWN/DEGRADED", async () => {
     const probe = new ReadinessProbe({ timeoutMs: 50 });
     probe.addTarget({

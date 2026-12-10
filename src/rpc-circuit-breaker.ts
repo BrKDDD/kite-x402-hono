@@ -23,7 +23,8 @@ export class RpcCircuitBreakerManager {
 
   constructor(urls: string[], config?: Partial<CircuitBreakerConfig>) {
     if (urls.length === 0) throw new Error("At least one RPC URL is required");
-    this.endpoints = urls.map((url) => ({
+    // 记录成败以 URL 为键；重复配置必须共用同一熔断状态，不能留下健康影子。
+    this.endpoints = [...new Set(urls)].map((url) => ({
       url,
       failureCount: 0,
       lastFailureTime: 0,
@@ -43,6 +44,7 @@ export class RpcCircuitBreakerManager {
   }
 
   public getActiveEndpoint(now: number = Date.now()): string {
+    if (!Number.isFinite(now)) throw new Error("Invalid circuit breaker clock");
     for (let i = 0; i < this.endpoints.length; i++) {
       const ep = this.endpoints[i];
       if (!ep) continue;
@@ -77,8 +79,11 @@ export class RpcCircuitBreakerManager {
     const ep = this.endpoints.find((e) => e.url === url);
     if (!ep) return;
 
+    if (!Number.isFinite(now)) throw new Error("Invalid circuit breaker clock");
+    // 同一连续失败段不能被较早时间缩短冷却；成功/恢复清零后以新观察重新起算。
+    ep.lastFailureTime =
+      ep.failureCount === 0 ? now : Math.max(ep.lastFailureTime, now);
     ep.failureCount++;
-    ep.lastFailureTime = now;
 
     if (ep.failureCount >= this.config.failureThreshold) {
       ep.isHealthy = false;
