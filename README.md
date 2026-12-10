@@ -434,6 +434,9 @@ not add retries or install webhooks on the default proxy.
 
 ### Optional tiered-fee volume retention
 
+`TieredFeeScheduler` reads each custom tier’s name, volume threshold and discount
+once at construction, including values supplied by class getters.
+
 `TieredFeeScheduler` keeps client volumes in monotonic update order. A successful
 payment moves its client to the end, so later writes reclaim the expired prefix
 and stop at the first live record instead of scanning all retained clients.

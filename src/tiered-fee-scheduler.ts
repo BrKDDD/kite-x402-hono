@@ -52,7 +52,9 @@ export class TieredFeeScheduler {
       throw new Error("Invalid volume TTL");
     // 阈值也使用同一份快照校验和排序，避免 getter 在校验后替换 bigint。
     const unsortedTiers = (options.tiers ?? DEFAULT_FEE_TIERS).map((tier) => ({
-      ...tier,
+      name: tier.name,
+      minCumulativeVolumeAtomic: tier.minCumulativeVolumeAtomic,
+      discountBps: tier.discountBps,
     }));
     for (const tier of unsortedTiers)
       if (
