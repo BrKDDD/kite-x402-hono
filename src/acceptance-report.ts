@@ -254,10 +254,15 @@ async function runCli(args: string[]): Promise<number> {
   let report: AcceptanceEvidence;
   if (fromReports) {
     try {
+      // Leave the BOM for parseArchivedJson to remove exactly once.
+      const decoder = new TextDecoder("utf-8", {
+        fatal: true,
+        ignoreBOM: true,
+      });
       const [local, delivery] = await Promise.all(
         options.slice(1).map(async (path) => {
-          const text = await readFile(path, "utf8");
-          return parseArchivedJson(text);
+          const bytes = await readFile(path);
+          return parseArchivedJson(decoder.decode(bytes));
         }),
       );
       report = summarizeAcceptance(local, delivery);
