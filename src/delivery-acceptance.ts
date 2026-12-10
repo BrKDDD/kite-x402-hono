@@ -109,8 +109,10 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
         });
       let response = await request();
       const encoded = response.headers.get("payment-required");
-      if (response.status !== 402 || !encoded || events.length)
+      if (response.status !== 402 || !encoded || events.length) {
+        status = response.status;
         throw new Error("Invalid initial challenge");
+      }
       // Best effort: cleanup of a response we already inspected must not
       // replace the challenge diagnostic we just established.
       try {
@@ -119,7 +121,7 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
         /* best effort */
       }
       if (name === "unpaid") {
-        status = 402;
+        status = response.status;
         ok = true;
       } else {
         const challenge = JSON.parse(
