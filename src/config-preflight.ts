@@ -10,7 +10,12 @@ export interface ConfigPreflightReport {
   scope: "configuration-only";
   errors: ConfigDiagnostic[];
   warnings: ConfigDiagnostic[];
-  summary?: { network: string; asset: string; priceAtomic: string };
+  summary?: {
+    network: string;
+    asset: string;
+    priceAtomic: string;
+    assetDecimals?: number;
+  };
 }
 
 // A valid isolated baseline lets each field reuse the startup validator without
@@ -75,6 +80,7 @@ export function checkConfig(
       network: config.chain.network,
       asset: config.chain.symbol,
       priceAtomic: parsePrice(config.price, config.chain).amount,
+      assetDecimals: config.chain.decimals,
     };
     if (!env.KITE_NETWORK?.trim())
       report.warnings.push({
@@ -148,6 +154,9 @@ export function formatConfigPreflight(report: ConfigPreflightReport): string {
     ...(report.summary
       ? [
           `Kite network: ${report.summary.network}; asset: ${report.summary.asset}; atomic price: ${report.summary.priceAtomic}`,
+          ...(report.summary.assetDecimals === undefined
+            ? []
+            : [`Asset decimals: ${report.summary.assetDecimals}`]),
         ]
       : []),
     "Offline configuration only; upstream reachability, wallet ownership, facilitator support and settlement are not verified.",
