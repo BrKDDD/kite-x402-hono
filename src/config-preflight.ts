@@ -116,6 +116,15 @@ export function checkConfig(
         message:
           "Maintenance mode is enabled: paid routes and readiness return 503.",
       });
+    else {
+      const setting = env.MAINTENANCE_MODE?.trim().toLowerCase();
+      if (setting && setting !== "false" && setting !== "0")
+        report.warnings.push({
+          field: "MAINTENANCE_MODE",
+          message:
+            "Unrecognized setting: startup leaves maintenance mode disabled. Use true or 1 to drain requests.",
+        });
+    }
     const logFormat = env.LOG_FORMAT?.trim();
     if (logFormat && logFormat !== "json" && logFormat !== "dev")
       report.warnings.push({

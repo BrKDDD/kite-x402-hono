@@ -499,6 +499,8 @@ a JSON usage error to stdout instead of starting the gateway.
 
 The check reuses `loadConfig`, aggregates errors across required and optional validated settings, and outputs only field names, fixed guidance and the selected Kite network/asset/atomic price. It never prints credentials, raw URL values or parser exception messages. Unset optional fields retain startup defaults; existing permissive boolean/log settings retain their startup interpretation. Correct invalid fields and rerun to see the combined summary and deployment warnings. Library callers can import `checkConfig(env)` and `formatConfigPreflight(report)`.
 
+Offline preflight warns when an unrecognized `MAINTENANCE_MODE` value leaves draining disabled. Use `true` or `1` to enable draining, or `false` or `0` to explicitly disable it.
+
 If `LOG_FORMAT` or `LOG_ENABLED` is set to an unsupported value, preflight warns
 that startup will use JSON format or leave access logging enabled, respectively.
 These warnings do not stop startup or fail preflight.
