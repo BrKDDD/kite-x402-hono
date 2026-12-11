@@ -49,6 +49,12 @@ export interface AcceptanceEvidence {
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+const knownSuite = (value: unknown): value is keyof typeof names =>
+  value === "diagnostics" || value === "delivery" || value === "retries";
+const knownCheckName = (suite: keyof typeof names, name: string): boolean =>
+  (names[suite] as readonly string[]).includes(name);
+const checkKey = (suite: keyof typeof names, name: string): string =>
+  `${suite}:${name}`;
 
 function parseArchivedJson(text: string): unknown {
   return JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -86,34 +92,77 @@ export function parseAcceptanceEvidence(text: string): AcceptanceEvidence {
   if (!Array.isArray(checks)) {
     throw new Error("Acceptance summary requires a checks array.");
   }
+  const parsedChecks = checks.map((check: unknown, index) => {
+    if (!object(check)) {
+      throw new Error(`Acceptance summary checks[${index}] must be an object.`);
+    }
+    const { suite, name, ok, reason } = check;
+    const knownReason = checkReasons.find((value) => value === reason);
+    if (
+      !knownSuite(suite) ||
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof ok !== "boolean" ||
+      !knownReason
+    ) {
+      throw new Error(
+        `Acceptance summary checks[${index}] requires a known suite, nonempty name, boolean ok and known reason.`,
+      );
+    }
+    if (!knownCheckName(suite, name)) {
+      throw new Error(
+        `Acceptance summary checks[${index}] requires a known name for its suite.`,
+      );
+    }
+    if ((reason === "passed") !== ok) {
+      throw new Error(
+        `Acceptance summary checks[${index}] ok must match its reason.`,
+      );
+    }
+    return { suite, name, ok, reason: knownReason };
+  });
+  const seen = new Set<string>();
+  for (const check of parsedChecks) {
+    const key = checkKey(check.suite, check.name);
+    if (seen.has(key)) {
+      throw new Error(
+        "Acceptance summary requires every known check exactly once.",
+      );
+    }
+    seen.add(key);
+  }
+  const expected = (Object.keys(names) as (keyof typeof names)[]).flatMap(
+    (suite) =>
+      (names[suite] as readonly string[]).map((name) => checkKey(suite, name)),
+  );
+  if (seen.size !== expected.length || expected.some((key) => !seen.has(key))) {
+    throw new Error(
+      "Acceptance summary requires every known check exactly once.",
+    );
+  }
+  // A suite may fail for non-check reasons (scope, cleanup, payment calls),
+  // so all-checks-pass cannot imply PASS. The reverse must always hold.
+  if (
+    (suites.diagnostics &&
+      parsedChecks.some(
+        (check) => check.suite === "diagnostics" && !check.ok,
+      )) ||
+    (suites.delivery &&
+      parsedChecks.some(
+        (check) => check.suite !== "diagnostics" && !check.ok,
+      )) ||
+    (ok && !(suites.diagnostics && suites.delivery))
+  ) {
+    throw new Error(
+      "Acceptance summary ok and suites must match its check results.",
+    );
+  }
   return {
     schemaVersion,
     scope,
     ok,
     suites: { diagnostics: suites.diagnostics, delivery: suites.delivery },
-    checks: checks.map((check: unknown, index) => {
-      if (!object(check)) {
-        throw new Error(
-          `Acceptance summary checks[${index}] must be an object.`,
-        );
-      }
-      const { suite, name, ok, reason } = check;
-      const knownReason = checkReasons.find((value) => value === reason);
-      if (
-        (suite !== "diagnostics" &&
-          suite !== "delivery" &&
-          suite !== "retries") ||
-        typeof name !== "string" ||
-        !name.trim() ||
-        typeof ok !== "boolean" ||
-        !knownReason
-      ) {
-        throw new Error(
-          `Acceptance summary checks[${index}] requires a known suite, nonempty name, boolean ok and known reason.`,
-        );
-      }
-      return { suite, name, ok, reason: knownReason };
-    }),
+    checks: parsedChecks,
   };
 }
 /** Project only known check identifiers and strict booleans. Never copy raw data.
