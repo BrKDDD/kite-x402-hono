@@ -750,3 +750,16 @@ Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
 starts from its own timestamp; other endpoints retain independent state. Non-finite
 clocks remain invalid. This local rule does not provide monotonic elapsed timing,
 cross-worker coordination or protection from forward wall-clock jumps.
+
+### Optional security helpers and nonfinite local clocks
+
+Timestamped `verifyHmacSignature` checks return the existing invalid-timestamp
+result when the local clock is nonfinite. `TokenBlacklist` rejects a nonfinite
+clock before revocation admission or expiration of a known token;
+`SlidingWindowLimiter` rejects it before cleanup or admission. These failures
+leave existing security records intact. Raw HMAC mode and unknown-token map
+misses remain clock-free. All finite clock behavior, signed bytes, tolerance
+boundaries, revocation TTL/extension rules and window capacity remain unchanged.
+These optional utilities do not authenticate chain payments or install themselves
+in the default proxy. This is a local clock-failure boundary, not a claim that a
+remote caller can replace the process clock or that finite clock jumps are fixed.
