@@ -198,3 +198,38 @@ test("CLI invalid configuration returns JSON and exit code 1", async () => {
     child.kill();
   }
 });
+
+test("preflight explains an unrecognized maintenance setting without echoing it", () => {
+  const env = { ...valid, MAINTENANCE_MODE: "enable-drain" };
+  expect(loadConfig(env).maintenanceMode).toBe(false);
+  const report = checkConfig(env);
+  expect(report.ok).toBe(true);
+  expect(report.warnings.map(({ field }) => field)).toEqual([
+    "MAINTENANCE_MODE",
+  ]);
+  expect(formatConfigPreflight(report)).toContain("maintenance mode disabled");
+  expect(JSON.stringify(report)).not.toContain(env.MAINTENANCE_MODE);
+});
+
+test("maintenance diagnostics follow startup for explicit, blank and unset values", () => {
+  for (const value of [
+    undefined,
+    "",
+    "  ",
+    " false ",
+    "FALSE",
+    "0",
+    " TrUe ",
+    "1",
+  ]) {
+    const env = { ...valid, MAINTENANCE_MODE: value };
+    const enabled = loadConfig(env).maintenanceMode;
+    const report = checkConfig(env);
+    expect(report.ok).toBe(true);
+    expect(report.warnings.map(({ message }) => message)).toEqual(
+      enabled
+        ? ["Maintenance mode is enabled: paid routes and readiness return 503."]
+        : [],
+    );
+  }
+});
