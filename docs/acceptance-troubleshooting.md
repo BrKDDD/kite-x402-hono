@@ -48,6 +48,25 @@ cleanup and diagnostic payment counts. A cleanup or execution failure can fail t
 without changing an earlier successful row.
 若所有行通过但套件失败，检查总体结果、scope、数组完整性、清理及诊断支付计数；早先通过的行不能覆盖执行/清理失败。
 
+## Compare archived runs / 比较归档结果
+
+To compare two archived combined JSON summaries, run the comparison command
+with the baseline first and the current run second.
+比较两份归档的汇总 JSON 时，先传基准报告，再传当前报告。
+
+```sh
+bun dist/acceptance-compare.js baseline-summary.json current-summary.json
+```
+
+The JSON output includes both overall and suite results, plus check changes
+such as `regressed`, `recovered` and `reason_changed`. Exit 0 means the
+comparison completed. Read `current.ok` to determine whether the current run
+passed. Unreadable or invalid inputs exit 1. The command reads the two files
+without rerunning either suite.
+输出包含两份报告的总结果、各套件结果和检查项变化。退出码 0 表示比较完成，
+当前验收是否通过请看 `current.ok`。输入无法读取或无效时退出 1。比较只读取归档，
+无需重新运行验收。
+
 ## Share / 分享
 
 Share the sanitized summary, source commit and CI URL separately. Review detailed outputs
