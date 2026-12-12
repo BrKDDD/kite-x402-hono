@@ -91,10 +91,13 @@ export function createAccessLogger(
       const durationMs = Math.round((performance.now() - start) * 100) / 100;
 
       const rawContentLength = c.res.headers.get("content-length");
-      const contentLength =
+      const parsedLength =
         rawContentLength && /^\d+$/.test(rawContentLength)
           ? Number(rawContentLength)
-          : null;
+          : NaN;
+      const contentLength = Number.isSafeInteger(parsedLength)
+        ? parsedLength
+        : null;
 
       const entry: AccessLogEntry = {
         timestamp: new Date().toISOString(),
