@@ -68,3 +68,26 @@ test.each(["65536", "-1", "1.5", ""])(
     );
   },
 );
+
+test("an occupied example port reports how to choose an available port", async () => {
+  const listener = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("existing listener"),
+  });
+  try {
+    const result = Bun.spawnSync([process.execPath, "--no-env-file", example], {
+      env: { ...process.env, EXAMPLE_UPSTREAM_PORT: String(listener.port) },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 3000,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString().trim()).toBe(
+      `Example upstream port ${listener.port} is already in use. Retry with EXAMPLE_UPSTREAM_PORT=0 to choose a free port.`,
+    );
+  } finally {
+    await listener.stop(true);
+  }
+});

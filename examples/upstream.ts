@@ -20,9 +20,20 @@ app.post("/echo", async (c) =>
 app.get("/fail", (c) =>
   c.json({ error: "demonstration_upstream_failure" }, 503),
 );
-const server = Bun.serve({
-  hostname: "127.0.0.1",
-  port,
-  fetch: app.fetch,
-});
-console.log(`Example upstream: ${server.url}`);
+try {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port,
+    fetch: app.fetch,
+  });
+  console.log(`Example upstream: ${server.url}`);
+} catch (error) {
+  if (
+    !(error instanceof Error && "code" in error && error.code === "EADDRINUSE")
+  )
+    throw error;
+  console.error(
+    `Example upstream port ${port} is already in use. Retry with EXAMPLE_UPSTREAM_PORT=0 to choose a free port.`,
+  );
+  process.exitCode = 1;
+}
