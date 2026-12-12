@@ -442,6 +442,13 @@ boundary, 10,000-client capacity, discount arithmetic and owned snapshots remain
 unchanged. This optional helper is not installed in the default gateway; local
 microbenchmarks do not describe gateway or on-chain payment throughput.
 
+The optional `WebhookDispatcher` bounds waiting for a notification response even
+when an injected transport ignores its abort signal, provided the event loop can
+run. It observes late transport rejections and best-effort cancels late response
+bodies without retrying delivery. This does not cancel an already dispatched
+notification or prove whether the recipient received it. A notification timeout
+does not prove settlement failed and must not trigger a second payment.
+
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
 The optional `TrafficShaper` rejects queued work at or past its `queueTimeoutMs` deadline, even if the timer callback is delayed. The timeout applies only while waiting for a slot. Set it to `0` to disable it.
