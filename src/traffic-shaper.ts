@@ -29,22 +29,28 @@ export class TrafficShaper {
   private readonly config: Required<TrafficShaperConfig>;
 
   constructor(config: TrafficShaperConfig) {
+    // 每项只读取一次，校验和安装同一份值；保留无效字段的原短路顺序。
+    const maxConcurrency = config.maxConcurrency;
+    if (!Number.isSafeInteger(maxConcurrency) || maxConcurrency < 1)
+      throw new Error("Invalid queue limits");
+    const maxQueueDepth = config.maxQueueDepth;
+    if (!Number.isSafeInteger(maxQueueDepth) || maxQueueDepth < 0)
+      throw new Error("Invalid queue limits");
+    const defaultPriority = config.defaultPriority ?? 10;
+    if (!Number.isFinite(defaultPriority))
+      throw new Error("Invalid queue limits");
+    const queueTimeoutMs = config.queueTimeoutMs ?? 30000;
     if (
-      !Number.isSafeInteger(config.maxConcurrency) ||
-      config.maxConcurrency < 1 ||
-      !Number.isSafeInteger(config.maxQueueDepth) ||
-      config.maxQueueDepth < 0 ||
-      !Number.isFinite(config.defaultPriority ?? 10) ||
-      !Number.isFinite(config.queueTimeoutMs ?? 30000) ||
-      (config.queueTimeoutMs ?? 30000) < 0 ||
-      (config.queueTimeoutMs ?? 30000) > 2147483647
+      !Number.isFinite(queueTimeoutMs) ||
+      queueTimeoutMs < 0 ||
+      queueTimeoutMs > 2147483647
     )
       throw new Error("Invalid queue limits");
     this.config = {
-      maxConcurrency: config.maxConcurrency,
-      maxQueueDepth: config.maxQueueDepth,
-      defaultPriority: config.defaultPriority ?? 10,
-      queueTimeoutMs: config.queueTimeoutMs ?? 30000,
+      maxConcurrency,
+      maxQueueDepth,
+      defaultPriority,
+      queueTimeoutMs,
     };
   }
 
