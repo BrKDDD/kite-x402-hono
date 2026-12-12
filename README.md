@@ -524,6 +524,13 @@ Unlike generic `ReadinessProbe`, which checks transport status for arbitrary tar
 
 For the optional library class `ReadinessProbe`, `check(true)` bypasses a cached snapshot. Concurrent callers share a running probe, including a refresh started while another caller reads the cache.
 
+Transport failures in this optional probe expose only the fixed `Probe request failed`
+diagnostic. Raw exception messages, strings and accessors are not evaluated or
+copied into snapshots, including cached results. Target names, observed HTTP
+statuses, elapsed latency and health/cache rules remain unchanged; explicitly
+configured target names still belong to the caller. This does not alter the default
+gateway readiness handler or establish authenticated payment/settlement evidence.
+
 Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Library callers can use `probeService({ origin, expectedNetwork, timeoutMs })` with a 1–300000 ms timeout, and `formatServiceProbe(report)`. The deadline bounds the caller’s wait even if an injected fetch ignores its abort signal. The probe attempts to cancel a late response body. The transport is responsible for stopping the underlying I/O and releasing its resources. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
 
 When discovery supplies `pricing.usd`, the probe parses it with this wrapper's
