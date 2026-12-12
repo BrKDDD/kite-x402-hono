@@ -432,6 +432,22 @@ must still authenticate the body before using its fields; notification failure
 does not prove settlement failure or authorize another payment. This utility does
 not add retries or install webhooks on the default proxy.
 
+### Optional audit trace retention
+
+`AuditTraceEmitter` retains the newest `maxTraces` diagnostic events (default
+500). Once full, its circular buffer overwrites one slot instead of shifting
+retained entries. Validation and cloning complete before retention changes.
+`getTraces()` still returns independent deep snapshots in insertion order, and
+`clear()` discards all traces and resets the buffer. Storage grows with emitted
+events rather than preallocating the configured limit. These are process-local
+diagnostics, not durable or tamper-evident payment proofs.
+
+After `npm run build`, run `bun benchmarks/audit-trace-retention.mjs` to measure
+steady-state public `emit()` calls with 500, 10,000 and 50,000 retained events.
+The synthetic benchmark includes validation, timestamps and both clones; it
+reports local samples without a timing pass/fail threshold. It does not measure
+the full gateway or perform network calls or payments.
+
 ### Optional tiered-fee volume retention
 
 `TieredFeeScheduler` keeps client volumes in monotonic update order. A successful

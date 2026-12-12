@@ -20,6 +20,7 @@ export interface AuditEventTrace {
 
 export class AuditTraceEmitter {
   private traces: AuditEventTrace[] = [];
+  private nextTraceIndex = 0;
   private readonly maxTraces: number;
 
   constructor(maxTraces: number = 500) {
@@ -66,19 +67,30 @@ export class AuditTraceEmitter {
     }
 
     const stored = structuredClone(fullEvent);
-    this.traces.push(stored);
-    if (this.traces.length > this.maxTraces) {
-      this.traces.shift();
+    if (this.traces.length < this.maxTraces) {
+      this.traces.push(stored);
+    } else {
+      // 满缓冲区只覆盖最旧槽位；保留条数再大，也不移动其余诊断事件。
+      this.traces[this.nextTraceIndex] = stored;
+      this.nextTraceIndex = (this.nextTraceIndex + 1) % this.maxTraces;
     }
 
     return structuredClone(stored);
   }
 
   public getTraces(): readonly AuditEventTrace[] {
-    return structuredClone(this.traces);
+    // 游标仅影响内部槽位；对外仍按插入顺序返回一份完整的独立深拷贝。
+    const ordered =
+      this.nextTraceIndex === 0
+        ? this.traces
+        : this.traces
+            .slice(this.nextTraceIndex)
+            .concat(this.traces.slice(0, this.nextTraceIndex));
+    return structuredClone(ordered);
   }
 
   public clear(): void {
     this.traces = [];
+    this.nextTraceIndex = 0;
   }
 }
