@@ -31,10 +31,13 @@ export class CachedReadinessProbe {
       checkedAt: Date.now(),
       details: { ...details },
     };
+    // 先准备独立的缓存和返回副本；复制失败不能替换旧结果或延长其有效期。
+    const snapshot = structuredClone(result);
+    const response = structuredClone(snapshot);
     this.lastResult = {
-      snapshot: result,
+      snapshot,
       expiresAt: performance.now() + this.ttlMs,
     };
-    return structuredClone(result);
+    return response;
   }
 }
