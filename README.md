@@ -413,6 +413,12 @@ Offline `--check-config` warns when a nonempty `TRUSTED_PROXY_CIDRS` list is con
 
 The next release includes optional library components and security corrections described in [the PR review report](docs/pr-review-2026-11-04.md). Utilities require explicit integration; adding a helper does not automatically enable dynamic prices, cached payment authorization, webhooks, sessions, distributed limiting or response compression. Forwarded client IP headers are disabled by default; configure trusted proxies explicitly when deploying behind an ingress.
 
+`validateSettlementPayload()` observes `amount` once for its existing number,
+finite and positive checks. Payer sanitization, fractional-number support, errors
+and first-accessor exception behavior remain unchanged. This optional helper
+validates a local JavaScript observation; it does not freeze the input, authenticate
+a payment or establish settlement. Ordinary JSON payload semantics are unchanged.
+
 The optional `ResponseCacheStore` shares finite, nondecreasing clock observations
 across reads (including misses) and writes. Its `createdAt` and `expiresAt` values
 use that observed clock baseline, which `clear()` retains while removing records.
