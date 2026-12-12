@@ -750,3 +750,15 @@ Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
 starts from its own timestamp; other endpoints retain independent state. Non-finite
 clocks remain invalid. This local rule does not provide monotonic elapsed timing,
 cross-worker coordination or protection from forward wall-clock jumps.
+
+### Optional route policy observation
+
+`createSchemeValidator` copies the accepted schemes and observes the minimum
+once, then validates the values it actually installs. Each matching resolver
+result supplies one amount observation for both finite-number and minimum checks.
+Unsupported schemes still reject before reading amount or verification metadata.
+Later caller configuration mutation, explicit facilitator `true` requirements,
+402/no-store errors and the trusted-resolver contract remain unchanged.
+This does not freeze caller objects, make multi-field reads atomic, verify a
+payment signature or establish on-chain settlement; `createApp` wiring is unchanged.
+Run `bun test tests/scheme-admission-snapshot.test.ts` for the focused cases.
