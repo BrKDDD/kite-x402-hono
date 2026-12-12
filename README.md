@@ -750,3 +750,22 @@ Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
 starts from its own timestamp; other endpoints retain independent state. Non-finite
 clocks remain invalid. This local rule does not provide monotonic elapsed timing,
 cross-worker coordination or protection from forward wall-clock jumps.
+
+### Optional settlement reconciler retention
+
+`SettlementReconciler` is an opt-in in-memory helper, not chain verification or
+persistent storage. At capacity it evicts the oldest accepted transaction from
+both transaction and payer indexes without shifting retained receipt arrays.
+Duplicate hashes and reads do not renew FIFO order; hashes and payer lookups are
+case-insensitive while returned receipt fields keep their original case.
+Queries still return independent snapshots in acceptance order, and `clear()`
+retains the network binding. Local Node 22 measurements motivated the index
+change; performance depends on runtime, capacity and payer distribution.
+Run `bun test tests/settlement-reconciler-retention.test.ts` for targeted cases
+and six reproducible array-history comparisons (3,840 generated actions).
+
+For a local timing comparison, run the same benchmark at each revision after
+`npm run build`: `node scripts/benchmark-settlement-retention.mjs` or
+`bun scripts/benchmark-settlement-retention.mjs`. It uses only synthetic records,
+reports three samples per capacity/payer case and checks retained counts/volume.
+Timings are observations, not CI thresholds or a general speed guarantee.
