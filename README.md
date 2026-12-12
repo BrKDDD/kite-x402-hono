@@ -606,6 +606,11 @@ containing this feature, run `bun node_modules/kite-x402-hono/dist/local-accepta
 
 The local, delivery, and summary runners all accept `--help` to print usage and
 exit successfully without running the simulation.
+Help and invalid arguments do not evaluate the gateway module. Saved-report
+summaries (`--from-reports`) do not evaluate either simulation suite. Actual
+execution still loads the runtime; live summaries record rejected suite imports
+as failed evidence without exposing their error messages. This is a dependency
+loading boundary, not a guarantee of command startup time or payment verification.
 
 The runner uses explicit synthetic testnet configuration, a loopback HTTP server
 on an automatically allocated port, and an injected simulated facilitator. It

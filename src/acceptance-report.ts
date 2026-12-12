@@ -1,6 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { runLocalAcceptance } from "./local-acceptance.js";
-import { runDeliveryAcceptance } from "./delivery-acceptance.js";
 
 const names = {
   diagnostics: [
@@ -220,10 +218,13 @@ export function formatAcceptanceEvidence(report: AcceptanceEvidence): string {
 }
 
 export async function runAcceptanceReport(): Promise<AcceptanceEvidence> {
-  // Run both suites even when one rejects; reports omit exception details.
+  // 只有实际运行报告才加载套件；离线汇总与帮助不求值网关依赖。
+  // 分别等待两套件，导入或执行失败仍只生成固定失败项，不泄露原始错误。
   const results = await Promise.allSettled([
-    runLocalAcceptance(),
-    runDeliveryAcceptance(),
+    import("./local-acceptance.js").then((suite) => suite.runLocalAcceptance()),
+    import("./delivery-acceptance.js").then((suite) =>
+      suite.runDeliveryAcceptance(),
+    ),
   ]);
   return summarizeAcceptance(
     results[0].status === "fulfilled" ? results[0].value : undefined,
