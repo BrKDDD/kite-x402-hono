@@ -524,7 +524,7 @@ Unlike generic `ReadinessProbe`, which checks transport status for arbitrary tar
 
 For the optional library class `ReadinessProbe`, `check(true)` bypasses a cached snapshot. Concurrent callers share a running probe, including a refresh started while another caller reads the cache.
 
-Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Library callers can use `probeService({ origin, expectedNetwork, timeoutMs })` with a 1–300000 ms timeout, and `formatServiceProbe(report)`. The deadline bounds the caller’s wait even if an injected fetch ignores its abort signal. The probe attempts to cancel a late response body. The transport is responsible for stopping the underlying I/O and releasing its resources. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
+Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Set `--timeout-ms` to an integer from 1 to 300000 to adjust the deadline. Library callers can pass `timeoutMs` to `probeService({ origin, expectedNetwork, timeoutMs })`. The deadline bounds the caller’s wait even if an injected fetch ignores its abort signal. The probe attempts to cancel a late response body. The transport is responsible for stopping the underlying I/O and releasing its resources. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
 
 When discovery supplies `pricing.usd`, the probe parses it with this wrapper's
 price rules and checks that it represents the same quantity as `atomicAmount`
@@ -569,7 +569,7 @@ settle the offer.
 
 By default the checker makes one GET without credentials, payment signatures or redirects.
 HTTPS is required except localhost HTTP; the default request deadline is 5 seconds
-(configurable 1–300000 ms via the library). It bounds the encoded header to 64 KiB
+(configurable from 1 to 300000 ms via `--timeout-ms` or the library parameter `timeoutMs`). It bounds the encoded header to 64 KiB
 and alternatives to 100, cancels the unused body, and reports fixed codes without
 remote content or URLs. Keep target URLs free of secrets and use this as an
 operator tool, not a public arbitrary-URL endpoint. The CLI defaults to GET and supports explicit POST;
