@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runAcceptanceReport } from "../src/acceptance-report.js";
 
 const cli = fileURLToPath(
   new URL("../src/acceptance-compare.ts", import.meta.url),
@@ -62,6 +63,13 @@ test("compares saved acceptance summaries by check and preserves suite results",
     expect(JSON.parse(result.stdout)).toEqual({
       baseline: { ok: true, suites: baseline.suites },
       current: { ok: false, suites: current.suites },
+      outcomes: {
+        overall: { before: true, after: false, change: "regressed" },
+        suites: {
+          diagnostics: { before: true, after: false, change: "regressed" },
+          delivery: { before: true, after: true, change: "unchanged" },
+        },
+      },
       checks: [
         {
           ...check,
@@ -86,6 +94,38 @@ test("compares saved acceptance summaries by check and preserves suite results",
       stdout: "",
       stderr: "Current: Acceptance summary contains invalid JSON.\n",
     });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("compare CLI exposes suite-level failures even when all checks pass", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-outcome-"));
+  try {
+    const baseline = await runAcceptanceReport();
+    const current = {
+      ...baseline,
+      ok: false,
+      suites: { ...baseline.suites, delivery: false },
+    };
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(current));
+
+    const result = runCompare(directory, "baseline.json", "current.json");
+    expect(result.code).toBe(0);
+    const output = JSON.parse(result.stdout);
+    expect(output.outcomes).toEqual({
+      overall: { before: true, after: false, change: "regressed" },
+      suites: {
+        diagnostics: { before: true, after: true, change: "unchanged" },
+        delivery: { before: true, after: false, change: "regressed" },
+      },
+    });
+    expect(
+      output.checks.every(
+        (check: { change: string }) => check.change === "unchanged",
+      ),
+    ).toBe(true);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

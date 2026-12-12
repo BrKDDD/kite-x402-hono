@@ -1,5 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { compareAcceptanceChecks } from "./acceptance-comparison.js";
+import {
+  compareAcceptanceChecks,
+  compareAcceptanceOutcomes,
+} from "./acceptance-comparison.js";
 
 const usage =
   "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON";
@@ -40,11 +43,13 @@ async function runCli(args: string[]): Promise<number> {
   try {
     const baseline = await readSummary(baselinePath, "Baseline");
     const current = await readSummary(currentPath, "Current");
+    const outcomes = compareAcceptanceOutcomes(baseline, current);
     const checks = compareAcceptanceChecks(baseline, current);
     console.log(
       JSON.stringify({
         baseline: { ok: baseline.ok, suites: baseline.suites },
         current: { ok: current.ok, suites: current.suites },
+        outcomes,
         checks,
       }),
     );
