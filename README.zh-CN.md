@@ -105,6 +105,9 @@ Bun.serve({ port: config.port, fetch: app.fetch });
 除本地开发外，上游和 facilitator 必须使用 HTTPS。示例 `.env` 明确选择 testnet，
 但兼容性默认值仍是 mainnet。本代理不需要钱包私钥。
 
+响应交接时已观察到的取消也会返回 `504`，即使正文为 null（包括 HEAD 和 204/205/304）。
+未取消的无正文响应仍保留正常状态和响应头。
+
 `UPSTREAM_TIMEOUT_MS` 同样约束等待上游响应头：即使注入的 transport 忽略 abort signal，
 网关也会超时后返回 `504 {"error":"upstream_timeout_or_abort"}`。已中止的付费请求不会调用
 transport；网关返回后迟到的响应体会被尽力取消，迟到的拒绝会被观察并忽略。超时不代表

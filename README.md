@@ -154,6 +154,9 @@ Compatibility notes:
 - Requests whose valid `Content-Length` already exceeds `MAX_BODY_BYTES` are
   rejected before facilitator verification. Streaming, chunked and incorrectly
   declared bodies are still enforced while the proxy reads them.
+- Cancellation already observed during the upstream-response handoff also returns
+  `504` for a null body, including HEAD and 204/205/304 responses. A live bodyless
+  response retains its ordinary status and headers.
 - Stalled or aborted request body uploads are bounded by `UPSTREAM_TIMEOUT_MS`. If a
   client disconnects or stalls while streaming upload chunks, the body reader aborts
   promptly with `408 Request Timeout` (`{"error":"request_timeout_or_abort"}`) and cleans up
