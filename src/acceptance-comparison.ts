@@ -2,6 +2,20 @@ import type { AcceptanceEvidence } from "./acceptance-report.js";
 
 type Check = AcceptanceEvidence["checks"][number];
 
+export interface AcceptanceStatusComparison {
+  before: boolean;
+  after: boolean;
+  change: "unchanged" | "regressed" | "recovered";
+}
+
+export interface AcceptanceOutcomeComparison {
+  overall: AcceptanceStatusComparison;
+  suites: {
+    diagnostics: AcceptanceStatusComparison;
+    delivery: AcceptanceStatusComparison;
+  };
+}
+
 export interface AcceptanceCheckComparison {
   suite: Check["suite"];
   name: string;
@@ -40,6 +54,36 @@ function classify(
   if (before.ok !== after.ok) return after.ok ? "recovered" : "regressed";
   if (before.reason !== after.reason) return "reason_changed";
   return "unchanged";
+}
+
+function compareStatus(
+  before: boolean,
+  after: boolean,
+): AcceptanceStatusComparison {
+  return {
+    before,
+    after,
+    change: before === after ? "unchanged" : after ? "recovered" : "regressed",
+  };
+}
+
+export function compareAcceptanceOutcomes(
+  baseline: AcceptanceEvidence,
+  current: AcceptanceEvidence,
+): AcceptanceOutcomeComparison {
+  return {
+    overall: compareStatus(baseline.ok, current.ok),
+    suites: {
+      diagnostics: compareStatus(
+        baseline.suites.diagnostics,
+        current.suites.diagnostics,
+      ),
+      delivery: compareStatus(
+        baseline.suites.delivery,
+        current.suites.delivery,
+      ),
+    },
+  };
 }
 
 export function compareAcceptanceChecks(
