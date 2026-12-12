@@ -63,9 +63,12 @@ export class ReceiptMemoryCache {
       timestamp: data.timestamp,
     };
     if (
+      // 字符串字段必须先验证类型，避免对象引用进入浅快照并挤掉合法回执。
+      typeof receiptId !== "string" ||
       !receiptId ||
       receiptId.length > 512 ||
       copy.receiptId !== receiptId ||
+      typeof copy.payer !== "string" ||
       !copy.payer ||
       copy.payer.length > 512 ||
       !Number.isSafeInteger(copy.timestamp) ||

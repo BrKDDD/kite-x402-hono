@@ -750,3 +750,10 @@ Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
 starts from its own timestamp; other endpoints retain independent state. Non-finite
 clocks remain invalid. This local rule does not provide monotonic elapsed timing,
 cross-worker coordination or protection from forward wall-clock jumps.
+
+`ReceiptMemoryCache` accepts primitive string receipt IDs and payer labels only,
++with the existing nonempty/512-character bounds and matching record ID. Invalid
++identifiers are rejected before a write can replace or evict a cached receipt;
++values are not coerced. Its single-field snapshots, amount/TTL checks and LRU
++policy remain in place. This optional local cache stores caller-verified metadata;
++it does not verify a payment or provide durable replay protection.
