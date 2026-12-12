@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
-import { compareAcceptanceChecks } from "../src/acceptance-comparison.js";
-import { parseAcceptanceEvidence } from "../src/acceptance-report.js";
+import {
+  compareAcceptanceChecks,
+  compareAcceptanceOutcomes,
+} from "../src/acceptance-comparison.js";
+import {
+  parseAcceptanceEvidence,
+  runAcceptanceReport,
+} from "../src/acceptance-report.js";
 import type { AcceptanceEvidence } from "../src/acceptance-report.js";
 
 type Check = AcceptanceEvidence["checks"][number];
@@ -83,4 +89,45 @@ test("rejects ambiguous keys on either side", () => {
   expect(() => compareAcceptanceChecks(empty, duplicate)).toThrow(
     "current summary at checks[1]",
   );
+});
+
+test("compares suite and overall failures when every individual check passes", async () => {
+  const passing = await runAcceptanceReport();
+  expect(passing.ok).toBe(true);
+  expect(passing.checks.every((check) => check.ok)).toBe(true);
+  const cleanupFailure = {
+    ...passing,
+    ok: false,
+    suites: { ...passing.suites, delivery: false },
+  };
+  const outcomes = compareAcceptanceOutcomes(passing, cleanupFailure);
+  expect(outcomes).toEqual({
+    overall: { before: true, after: false, change: "regressed" },
+    suites: {
+      diagnostics: { before: true, after: true, change: "unchanged" },
+      delivery: { before: true, after: false, change: "regressed" },
+    },
+  });
+  expect(compareAcceptanceChecks(passing, cleanupFailure)).toHaveLength(21);
+  expect(
+    compareAcceptanceChecks(passing, cleanupFailure).every(
+      (check) => check.change === "unchanged",
+    ),
+  ).toBe(true);
+});
+
+test("reports suite and overall recovery while preserving unchanged passing status", async () => {
+  const passing = await runAcceptanceReport();
+  const failure = {
+    ...passing,
+    ok: false,
+    suites: { ...passing.suites, delivery: false },
+  };
+  expect(compareAcceptanceOutcomes(failure, passing)).toEqual({
+    overall: { before: false, after: true, change: "recovered" },
+    suites: {
+      diagnostics: { before: true, after: true, change: "unchanged" },
+      delivery: { before: false, after: true, change: "recovered" },
+    },
+  });
 });
