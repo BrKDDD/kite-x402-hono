@@ -218,8 +218,19 @@ export class ReceiptStore {
    * Calculates total volume settled by a payer.
    */
   public getPayerVolume(payerAddress: string): bigint {
-    const list = this.getByPayer(payerAddress);
-    return list.reduce((sum, r) => sum + r.amountAtomic, 0n);
+    // A custom payer view can filter receipts. Keep using that view for its total.
+    const getByPayer = this.getByPayer;
+    if (getByPayer !== originalGetByPayer) {
+      const receipts = Reflect.apply(getByPayer, this, [payerAddress]);
+      return receipts.reduce((sum, receipt) => sum + receipt.amountAtomic, 0n);
+    }
+
+    this.cleanup();
+    const hashes = this.payerIndex.get(payerAddress.toLowerCase());
+    if (!hashes) return 0n;
+    let volume = 0n;
+    for (const hash of hashes) volume += this.receipts.get(hash)!.amountAtomic;
+    return volume;
   }
 
   public size(): number {
@@ -234,3 +245,6 @@ export class ReceiptStore {
     this.expiryIndex.clear();
   }
 }
+
+// Capture the built-in implementation before consumers can wrap the prototype.
+const originalGetByPayer = ReceiptStore.prototype.getByPayer;
