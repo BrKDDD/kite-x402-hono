@@ -5,6 +5,41 @@ const example = fileURLToPath(
   new URL("../examples/upstream.ts", import.meta.url),
 );
 
+test.each(["--help", "-h"])(
+  "example %s prints the loopback setup without requiring a valid port",
+  (flag) => {
+    const result = Bun.spawnSync(
+      [process.execPath, "--no-env-file", example, flag],
+      {
+        env: { ...process.env, EXAMPLE_UPSTREAM_PORT: "invalid" },
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 3000,
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.toString()).toBe("");
+    expect(result.stdout.toString()).toContain("EXAMPLE_UPSTREAM_PORT");
+    expect(result.stdout.toString()).toContain("127.0.0.1");
+    expect(result.stdout.toString()).not.toContain("Example upstream:");
+  },
+);
+
+test("example rejects unexpected flags before starting", () => {
+  const result = Bun.spawnSync(
+    [process.execPath, "--no-env-file", example, "--unknown"],
+    {
+      env: { ...process.env, EXAMPLE_UPSTREAM_PORT: "0" },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 3000,
+    },
+  );
+  expect(result.exitCode).toBe(1);
+  expect(result.stdout.toString()).toBe("");
+  expect(result.stderr.toString()).toContain("bun run example --help");
+});
+
 test("two example servers can run on independently assigned loopback ports", async () => {
   const servers = Array.from({ length: 2 }, () =>
     Bun.spawn([process.execPath, "--no-env-file", example], {
