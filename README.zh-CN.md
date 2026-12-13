@@ -27,6 +27,7 @@ bun run example
 `EXAMPLE_UPSTREAM_PORT=8082 bun run example`，再把 `.env` 的 `UPSTREAM_URL`
 设为 `http://127.0.0.1:8082`。也可设 `EXAMPLE_UPSTREAM_PORT=0` 让系统分配端口，
 然后把示例输出的 URL 填入 `UPSTREAM_URL`。
+运行 `bun run example --help` 可查看端口设置。
 
 在另一个终端启动代理：
 

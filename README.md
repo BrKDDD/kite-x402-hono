@@ -29,6 +29,7 @@ The example listens on loopback port 8081 by default. If it is busy, start it
 with `EXAMPLE_UPSTREAM_PORT=8082 bun run example` and set `UPSTREAM_URL=http://127.0.0.1:8082`
 in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
 copy the URL the example prints into `UPSTREAM_URL`.
+Run `bun run example --help` to see the available port settings.
 
 In another terminal in the same directory:
 
