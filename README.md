@@ -491,6 +491,23 @@ total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
 lookup and owned snapshots remain unchanged. This optional in-memory archive
 stores caller-provided metadata; it does not verify a payment or prove settlement.
 
+### Optional settlement payload validator
+
+`validateSettlementPayload({ payer, amount })` is an optional helper for explicit
+integration; `createApp()` does not install it. It applies the same atomic-amount
+rule as the receipt pipeline (`tryParseAtomicAmount`): the amount must be a
+positive uint256 count of the token's smallest unit, given as a `bigint`, a
+decimal integer string, or a safe integer. Fractional numbers, integers past
+`Number.MAX_SAFE_INTEGER`, numeric strings such as `"1.5"` or `"1e3"`, zero,
+negatives and values at or above `2^256` are rejected, so a request cannot pass
+validation here and then lose its amount during settlement aggregation. The payer
+must be a `0x`-prefixed 20-byte hex address; leading NULs and surrounding
+whitespace are stripped from that field only. The helper does not verify a
+payment, authenticate a caller or replace the facilitator's own validation.
+
+Run `bun test tests/payload-validator-atomic-amounts.test.ts` for the boundary
+matrix and its agreement with the shared amount rule.
+
 ### Offline configuration preflight
 
 Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bun loads your local `.env`), or `bun dist/cli.js --check-config --json` after building. When using a package release that includes this feature, use `bunx kite-x402-hono --check-config`. Exit code 0 means the startup configuration is accepted; 1 means invalid configuration. Warnings do not change the exit code.
