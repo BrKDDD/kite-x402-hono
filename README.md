@@ -673,6 +673,13 @@ The summary is local simulation evidence, not signed proof, real cryptographic
 verification, chain settlement or npm publication. It does not authenticate supplied
 report objects. Retry checks apply to the explicit in-memory nonce guard configuration.
 
+Compare two saved schema 2 summaries with
+`npm run acceptance:compare -- baseline-summary.json current-summary.json`.
+The command prints baseline and current suite results plus per-check and overall
+changes. Exit 0 means the comparison completed. Inspect `current.ok` and
+`outcomes` to determine whether the current run passed and whether any suite
+regressed. Invalid or unreadable inputs exit 1.
+
 Saved reports passed to `--from-reports` may use UTF-8 with or without a leading byte order mark (BOM).
 
 See [Acceptance troubleshooting / 验收排查](docs/acceptance-troubleshooting.md) for failure reason codes and reproduction commands.
