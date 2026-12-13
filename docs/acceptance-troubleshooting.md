@@ -55,7 +55,7 @@ with the baseline first and the current run second.
 比较两份归档的汇总 JSON 时，先传基准报告，再传当前报告。
 
 ```sh
-bun dist/acceptance-compare.js baseline-summary.json current-summary.json
+npm run acceptance:compare -- baseline-summary.json current-summary.json
 ```
 
 The JSON output includes both overall and suite results, plus check changes
