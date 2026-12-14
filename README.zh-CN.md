@@ -402,9 +402,9 @@ CI 归档 Markdown 摘要；成功退出 0，失败退出 1。
 也不认证输入报告的真实性。重试检查仅针对显式启用内存 nonce guard 的配置。
 
 可用 `npm run acceptance:compare -- baseline-summary.json current-summary.json`
-比较两份已保存的 schema 2 摘要。命令输出前后报告、各套件和检查项的变化。
-退出码 0 表示比较完成。请检查 `current.ok` 和 `outcomes`，判断当前验收及套件是否通过。
-输入无效或无法读取时退出码为 1。
+比较两份已保存的 schema 2 摘要。默认输出简明的人类可读结果；添加 `--json`
+可输出机器可读的前后报告、套件状态和逐项变化。退出码 0 表示比较完成。
+请检查当前报告结果判断最新验收是否通过。输入无效或无法读取时退出码为 1。
 
 See [Acceptance troubleshooting / 验收排查](docs/acceptance-troubleshooting.md) for failure reason codes and reproduction commands.
 

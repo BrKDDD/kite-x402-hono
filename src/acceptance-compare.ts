@@ -1,11 +1,13 @@
 import { readFile } from "node:fs/promises";
 import {
+  type AcceptanceCheckComparison,
+  type AcceptanceOutcomeComparison,
   compareAcceptanceChecks,
   compareAcceptanceOutcomes,
 } from "./acceptance-comparison.js";
 
 const usage =
-  "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON";
+  "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON [--json]";
 
 async function readSummary(path: string, side: "Baseline" | "Current") {
   let text: string;
@@ -24,17 +26,83 @@ async function readSummary(path: string, side: "Baseline" | "Current") {
   }
 }
 
+function resultLabel(ok: boolean): string {
+  return ok ? "PASS" : "FAIL";
+}
+
+function formatStatusChange(
+  change: AcceptanceOutcomeComparison["overall"],
+): string {
+  return `${resultLabel(change.before)} -> ${resultLabel(change.after)} (${change.change.toUpperCase()})`;
+}
+
+export function formatAcceptanceComparison(
+  baseline: { ok: boolean },
+  current: { ok: boolean },
+  outcomes: AcceptanceOutcomeComparison,
+  checks: AcceptanceCheckComparison[],
+): string {
+  const counts = new Map<string, number>();
+  for (const check of checks) {
+    counts.set(check.change, (counts.get(check.change) ?? 0) + 1);
+  }
+  const changeOrder = [
+    "regressed",
+    "recovered",
+    "reason_changed",
+    "added",
+    "removed",
+    "unchanged",
+  ];
+  const summary = changeOrder
+    .filter((change) => counts.has(change))
+    .map((change) => `${change} ${counts.get(change)}`)
+    .join(", ");
+  const lines = [
+    "Acceptance comparison",
+    `Baseline overall: ${resultLabel(baseline.ok)}`,
+    `Current overall: ${resultLabel(current.ok)}`,
+    `Overall change: ${formatStatusChange(outcomes.overall)}`,
+    "",
+    "Suites",
+    `diagnostics: ${formatStatusChange(outcomes.suites.diagnostics)}`,
+    `delivery: ${formatStatusChange(outcomes.suites.delivery)}`,
+    "",
+    `Checks: ${summary || "no checks"}`,
+  ];
+  const changedChecks = checks.filter((check) => check.change !== "unchanged");
+  if (changedChecks.length > 0) {
+    lines.push("", "Changed checks");
+    for (const check of changedChecks) {
+      const before = check.before
+        ? `${resultLabel(check.before.ok)} / ${check.before.reason}`
+        : "absent";
+      const after = check.after
+        ? `${resultLabel(check.after.ok)} / ${check.after.reason}`
+        : "absent";
+      lines.push(
+        `- ${check.suite} / ${check.name}: ${check.change} (${before} -> ${after})`,
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
 async function runCli(args: string[]): Promise<number> {
   if (args.length === 1 && args[0] === "--help") {
-    console.log(`${usage}\nCompare two saved summaries and print JSON.`);
+    console.log(
+      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.`,
+    );
     return 0;
   }
-  const [baselinePath, currentPath] = args;
+  const jsonOutput = args.includes("--json");
+  const paths = args.filter((argument) => argument !== "--json");
+  const [baselinePath, currentPath] = paths;
   if (
-    args.length !== 2 ||
+    paths.length !== 2 ||
     !baselinePath ||
     !currentPath ||
-    args.some((argument) => argument.startsWith("--"))
+    paths.some((argument) => argument.startsWith("--"))
   ) {
     console.error(usage);
     return 1;
@@ -45,13 +113,21 @@ async function runCli(args: string[]): Promise<number> {
     const current = await readSummary(currentPath, "Current");
     const outcomes = compareAcceptanceOutcomes(baseline, current);
     const checks = compareAcceptanceChecks(baseline, current);
+    const result = {
+      baseline: { ok: baseline.ok, suites: baseline.suites },
+      current: { ok: current.ok, suites: current.suites },
+      outcomes,
+      checks,
+    };
     console.log(
-      JSON.stringify({
-        baseline: { ok: baseline.ok, suites: baseline.suites },
-        current: { ok: current.ok, suites: current.suites },
-        outcomes,
-        checks,
-      }),
+      jsonOutput
+        ? JSON.stringify(result)
+        : formatAcceptanceComparison(
+            result.baseline,
+            result.current,
+            outcomes,
+            checks,
+          ),
     );
     return 0;
   } catch (error) {

@@ -58,12 +58,13 @@ with the baseline first and the current run second.
 npm run acceptance:compare -- baseline-summary.json current-summary.json
 ```
 
-The JSON output includes both overall and suite results, plus check changes
+The default terminal summary includes both overall and suite results, plus check changes
 such as `regressed`, `recovered` and `reason_changed`. Exit 0 means the
 comparison completed. Read `current.ok` to determine whether the current run
 passed. Unreadable or invalid inputs exit 1. The command reads the two files
 without rerunning either suite.
-输出包含两份报告的总结果、各套件结果和检查项变化。退出码 0 表示比较完成，
+Add `--json` for machine-readable output.
+默认终端摘要包含两份报告的总结果、各套件结果和检查项变化。添加 `--json` 可输出机器可读格式。退出码 0 表示比较完成，
 当前验收是否通过请看 `current.ok`。输入无法读取或无效时退出 1。比较只读取归档，
 无需重新运行验收。
 
