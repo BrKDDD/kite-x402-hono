@@ -57,7 +57,12 @@ test("compares saved acceptance summaries by check and preserves suite results",
     );
     writeFileSync(join(directory, "current.json"), JSON.stringify(current));
 
-    const result = runCompare(directory, "previous run.json", "current.json");
+    const result = runCompare(
+      directory,
+      "previous run.json",
+      "current.json",
+      "--json",
+    );
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
     expect(JSON.parse(result.stdout)).toEqual({
@@ -111,7 +116,12 @@ test("compare CLI exposes suite-level failures even when all checks pass", async
     writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
     writeFileSync(join(directory, "current.json"), JSON.stringify(current));
 
-    const result = runCompare(directory, "baseline.json", "current.json");
+    const result = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--json",
+    );
     expect(result.code).toBe(0);
     const output = JSON.parse(result.stdout);
     expect(output.outcomes).toEqual({
@@ -131,10 +141,63 @@ test("compare CLI exposes suite-level failures even when all checks pass", async
   }
 });
 
+test("compare CLI prints a concise human summary with changed check evidence", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-human-"));
+  try {
+    const check = { suite: "diagnostics", name: "unpaid_challenge_matches" };
+    const baseline = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: [{ ...check, ok: true, reason: "passed" }],
+    };
+    const current = {
+      ...baseline,
+      ok: false,
+      suites: { diagnostics: false, delivery: true },
+      checks: [{ ...check, ok: false, reason: "assertion_failed" }],
+    };
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(current));
+
+    const result = runCompare(directory, "baseline.json", "current.json");
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("Baseline overall: PASS");
+    expect(result.stdout).toContain("Current overall: FAIL");
+    expect(result.stdout).toContain("Overall change: PASS -> FAIL (REGRESSED)");
+    expect(result.stdout).toContain("diagnostics: PASS -> FAIL (REGRESSED)");
+    expect(result.stdout).toContain("Checks: regressed 1");
+    expect(result.stdout).toContain(
+      "- diagnostics / unpaid_challenge_matches: regressed (PASS / passed -> FAIL / assertion_failed)",
+    );
+    expect(() => JSON.parse(result.stdout)).toThrow();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("compare CLI human output summarizes unchanged checks without listing each one", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-same-"));
+  try {
+    const baseline = await runAcceptanceReport();
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(baseline));
+    const result = runCompare(directory, "baseline.json", "current.json");
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("Checks: unchanged 21");
+    expect(result.stdout).not.toContain("Changed checks");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("compare help succeeds and an incomplete invocation fails", () => {
   const help = runCompare(tmpdir(), "--help");
   expect(help.code).toBe(0);
   expect(help.stdout).toContain("BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON");
+  expect(help.stdout).toContain("--json");
   expect(help.stderr).toBe("");
   expect(runCompare(tmpdir(), "baseline.json").code).toBe(1);
 });
