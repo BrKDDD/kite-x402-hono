@@ -193,6 +193,87 @@ test("compare CLI human output summarizes unchanged checks without listing each 
   }
 });
 
+test("CI mode distinguishes regressions from recovery, existing failures and input errors", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-ci-"));
+  try {
+    const passing = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: [
+        {
+          suite: "diagnostics",
+          name: "unpaid_challenge_matches",
+          ok: true,
+          reason: "passed",
+        },
+      ],
+    };
+    const failedSuite = {
+      ...passing,
+      ok: false,
+      suites: { diagnostics: false, delivery: true },
+    };
+    const failedCheck = {
+      ...failedSuite,
+      checks: failedSuite.checks.map((check) => ({
+        ...check,
+        ok: false,
+        reason: "assertion_failed",
+      })),
+    };
+    const bothFailed = {
+      ...failedSuite,
+      suites: { diagnostics: false, delivery: false },
+    };
+    for (const [path, summary] of Object.entries({
+      passing,
+      failedSuite,
+      failedCheck,
+      bothFailed,
+    })) {
+      writeFileSync(join(directory, path), JSON.stringify(summary));
+    }
+    const compare = (before: string, after: string) =>
+      runCompare(directory, "--fail-on-regression", before, after, "--json");
+    for (const [before, after] of [
+      ["passing", "failedSuite"],
+      ["failedSuite", "bothFailed"],
+      ["failedSuite", "failedCheck"],
+    ] as const) {
+      const result = compare(before, after);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toBe(
+        runCompare(directory, before, after, "--json").stdout,
+      );
+    }
+    expect(compare("failedCheck", "passing").code).toBe(0);
+    expect(compare("failedCheck", "failedCheck").code).toBe(0);
+    expect(compare("passing", "passing").code).toBe(0);
+    const readable = runCompare(
+      directory,
+      "passing",
+      "failedSuite",
+      "--fail-on-regression",
+    );
+    expect(readable.code).toBe(2);
+    expect(readable.stdout).toContain("diagnostics: PASS -> FAIL (REGRESSED)");
+    for (const side of ["Baseline", "Current"]) {
+      const invalid =
+        side === "Baseline"
+          ? compare("missing", "passing")
+          : compare("passing", "missing");
+      expect(invalid.code).toBe(1);
+      expect(invalid.stdout).toBe("");
+      expect(invalid.stderr).toContain(side);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("compare help succeeds and an incomplete invocation fails", () => {
   const help = runCompare(tmpdir(), "--help");
   expect(help.code).toBe(0);
