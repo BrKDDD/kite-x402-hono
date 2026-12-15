@@ -758,3 +758,12 @@ Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
 starts from its own timestamp; other endpoints retain independent state. Non-finite
 clocks remain invalid. This local rule does not provide monotonic elapsed timing,
 cross-worker coordination or protection from forward wall-clock jumps.
+
+### Token revocation identifiers
+
+`TokenBlacklist.revoke` and `revokeJwt` require a primitive, nonempty string
+identifier of at most 512 characters. JavaScript callers must validate their
+JWT `jti` values: numbers, arrays, boxed strings and objects are rejected with
+`Invalid revocation` before they consume capacity. Identifiers remain opaque
+and case-sensitive; no string coercion or normalization is applied. This helper
+stores local revocations; it does not verify a JWT or perform authentication.

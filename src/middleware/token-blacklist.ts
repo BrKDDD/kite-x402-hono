@@ -19,7 +19,9 @@ export class TokenBlacklist {
   }
 
   public revoke(jti: string, expiresAt: number): void {
+    // JWT的jti是原始字符串；先拒绝其他类型，避免对象身份占用不可按字符串查询的撤销槽。
     if (
+      typeof jti !== "string" ||
       !jti ||
       jti.length > 512 ||
       !Number.isSafeInteger(expiresAt) ||
