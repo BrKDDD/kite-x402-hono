@@ -56,6 +56,7 @@ with the baseline first and the current run second.
 
 ```sh
 npm run acceptance:compare -- baseline-summary.json current-summary.json
+npm run --silent acceptance:compare -- baseline-summary.json current-summary.json --json --fail-on-regression
 ```
 
 The default terminal summary includes both overall and suite results, plus check changes
@@ -63,10 +64,19 @@ such as `regressed`, `recovered` and `reason_changed`. Exit 0 means the
 comparison completed. Read `current.ok` to determine whether the current run
 passed. Unreadable or invalid inputs exit 1. The command reads the two files
 without rerunning either suite.
-Add `--json` for machine-readable output.
+Use `--silent` with npm to keep script banners out of JSON output.
 默认终端摘要包含两份报告的总结果、各套件结果和检查项变化。添加 `--json` 可输出机器可读格式。退出码 0 表示比较完成，
 当前验收是否通过请看 `current.ok`。输入无法读取或无效时退出 1。比较只读取归档，
 无需重新运行验收。
+
+With `--fail-on-regression`, a PASS to FAIL transition in the overall result,
+either suite or any matched check exits 2 after printing the comparison.
+Recovery alone or a persistent failure exits 0. Invalid inputs still exit 1.
+Use `current.ok` in the JSON output if CI requires every current check to pass.
+
+CI 可加 `--fail-on-regression`。总体、任一套件或任一同名同组检查从通过变为失败时，
+命令先输出比较结果，再以 2 退出。仅有恢复或持续失败时退出 0，输入错误时退出 1。
+通过 npm 保存 JSON 时加 `--silent`，避免脚本提示混入结果。
 
 ## Share / 分享
 
