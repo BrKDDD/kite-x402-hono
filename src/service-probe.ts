@@ -55,16 +55,21 @@ function validate(
 ): ServiceProbeCode {
   if (
     path === "/readyz" &&
-    status === 503 &&
     object(body) &&
-    body.ok === false
-  ) {
-    if (
-      body.error === "maintenance_mode" ||
+    (body.error === "maintenance_mode" ||
       body.error === "facilitator_unavailable" ||
-      body.error === "network_not_offered"
-    )
+      body.error === "network_not_offered")
+  ) {
+    if (status === 200 && body.ok === true) return "invalid_response";
+    if (status === 503 && body.ok === false) {
+      if (
+        body.error === "network_not_offered" &&
+        typeof body.network === "string" &&
+        body.network !== chain.network
+      )
+        return "network_mismatch";
       return body.error;
+    }
   }
   if (status !== 200) return "http_error";
   if (!object(body) || typeof body.network !== "string")
