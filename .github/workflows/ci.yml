@@ -48,8 +48,8 @@ jobs:
           bun node_modules/kite-x402-hono/dist/acceptance-report.js --json
           bun node_modules/kite-x402-hono/dist/delivery-acceptance.js --json
           bun node_modules/kite-x402-hono/dist/local-acceptance.js --json
-          bun node_modules/kite-x402-hono/dist/cli.js --help
-          test "$(bun node_modules/kite-x402-hono/dist/cli.js --version)" = "$PACKAGE_VERSION"
+          ./node_modules/.bin/kite-x402-hono --help
+          test "$(./node_modules/.bin/kite-x402-hono --version)" = "$PACKAGE_VERSION"
           bun -e 'import { loadConfig, createApp } from "kite-x402-hono"; const app = createApp(loadConfig({PAY_TO: "0x1234567890123456789012345678901234567890", UPSTREAM_URL: "http://127.0.0.1:8081"})); const r = await app.request("/healthz"); if (r.status !== 200) process.exit(1); console.log(await r.text());'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
