@@ -1,5 +1,9 @@
 #!/usr/bin/env bun
-const args = process.argv.slice(2);
+const args = process.argv.slice(2).flatMap((argument) => {
+  if (!argument.startsWith("--timeout-ms=")) return [argument];
+  const value = argument.slice("--timeout-ms=".length);
+  return ["--timeout-ms", value.startsWith("--") ? "" : value];
+});
 const switches = new Set(["--help", "--version", "--check-config", "--json"]);
 const valueOptions = new Set([
   "--probe-service",
@@ -9,8 +13,11 @@ const valueOptions = new Set([
   "--pay-to",
   "--method",
   "--body-file",
+  "--timeout-ms",
 ]);
 const hasChallenge = args.includes("--check-challenge");
+const hasProbe = args.includes("--probe-service");
+const hasTimeout = args.includes("--timeout-ms");
 const hasChallengeOption = [
   "--amount",
   "--pay-to",
@@ -29,6 +36,16 @@ for (let index = 0; index < args.length; index++) {
   }
   unsupportedArgument = true;
   break;
+}
+
+function diagnosticTimeout(input: string | undefined): { timeoutMs?: number } {
+  if (input === undefined) return {};
+  const timeoutMs = Number(input);
+  if (!/^\d+$/.test(input) || timeoutMs < 1 || timeoutMs > 300000)
+    throw new Error(
+      "--timeout-ms must be an integer in 1–300000 milliseconds.",
+    );
+  return { timeoutMs };
 }
 
 if (unsupportedArgument) {
@@ -59,23 +76,23 @@ if (unsupportedArgument) {
   }
 } else if (process.argv.includes("--help")) {
   console.log(
-    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS\nSee README.md for configuration and examples.",
+    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--timeout-ms MS: deadline for --probe-service or --check-challenge (1–300000; default 5000)\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS\nSee README.md for configuration and examples.",
   );
 } else if (
-  !hasChallenge &&
-  (hasChallengeOption ||
-    (args.includes("--network") && !args.includes("--probe-service")))
+  (!hasChallenge && hasChallengeOption) ||
+  (!hasChallenge && !hasProbe && (hasTimeout || args.includes("--network")))
 ) {
   const error = hasChallengeOption
     ? "--amount, --pay-to, --method and --body-file require --check-challenge."
-    : "--network requires --probe-service or --check-challenge.";
+    : hasTimeout
+      ? "--timeout-ms requires --probe-service or --check-challenge."
+      : "--network requires --probe-service or --check-challenge.";
   if (args.includes("--json"))
     console.log(JSON.stringify({ ok: false, error }));
   else console.error(error);
   process.exitCode = 1;
 } else if (hasChallenge) {
   try {
-    const args = process.argv.slice(2);
     if (args.includes("--check-config") || args.includes("--probe-service"))
       throw new Error("Choose one diagnostic mode.");
     const value = (flag: string) => {
@@ -94,6 +111,7 @@ if (unsupportedArgument) {
     const expectedPayTo = value("--pay-to");
     const method = value("--method") ?? "GET";
     const bodyFile = value("--body-file");
+    const timeout = diagnosticTimeout(value("--timeout-ms"));
     if (method !== "GET" && method !== "POST")
       throw new Error("Challenge method must be GET or POST.");
     if (bodyFile !== undefined && method !== "POST")
@@ -118,6 +136,7 @@ if (unsupportedArgument) {
       expectedNetwork,
       expectedAmount,
       expectedPayTo,
+      ...timeout,
     });
     console.log(
       args.includes("--json")
@@ -133,11 +152,10 @@ if (unsupportedArgument) {
     else console.error(message);
     process.exitCode = 1;
   }
-} else if (process.argv.includes("--probe-service")) {
+} else if (hasProbe) {
   try {
     if (process.argv.includes("--check-config"))
       throw new Error("Choose either --probe-service or --check-config.");
-    const args = process.argv.slice(2);
     const value = (flag: string) => {
       const at = args.indexOf(flag);
       if (at < 0) return undefined;
@@ -150,6 +168,7 @@ if (unsupportedArgument) {
     };
     const origin = value("--probe-service");
     const expectedNetwork = value("--network");
+    const timeout = diagnosticTimeout(value("--timeout-ms"));
     if (!origin || !expectedNetwork)
       throw new Error(
         "Supply --probe-service ORIGIN and --network mainnet|testnet.",
@@ -157,7 +176,7 @@ if (unsupportedArgument) {
     const { probeService, formatServiceProbe } = await import(
       "./service-probe.js"
     );
-    const report = await probeService({ origin, expectedNetwork });
+    const report = await probeService({ origin, expectedNetwork, ...timeout });
     console.log(
       args.includes("--json")
         ? JSON.stringify(report)
