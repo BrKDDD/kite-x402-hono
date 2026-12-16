@@ -58,7 +58,12 @@ export function formatLogEntry(
   const clean = (value: string) =>
     Array.from(value, (ch) => {
       const code = ch.charCodeAt(0);
-      return code < 32 || (code >= 127 && code <= 159) ? "?" : ch;
+      return code < 32 ||
+        (code >= 127 && code <= 159) ||
+        code === 0x2028 ||
+        code === 0x2029
+        ? "?"
+        : ch;
     }).join("");
   const ipStr = entry.clientIp ? ` (${clean(entry.clientIp)})` : "";
   return `[${clean(entry.timestamp)}] ${statusStr} ${clean(entry.method)} ${clean(entry.path)} - ${entry.durationMs.toFixed(2)}ms${ipStr} [${clean(entry.requestId)}]`;
