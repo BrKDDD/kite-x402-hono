@@ -400,6 +400,8 @@ sum by (job) (rate(x402_facilitator_duration_seconds_sum[5m]))
 sum by (job) (rate(x402_facilitator_duration_seconds_count[5m]))
 ```
 
+The optional `LatencyHistogram` also rejects any sample that would make its accumulated latency total non-finite, leaving existing counts, buckets and averages unchanged. Finite totals remain accepted.
+
 `/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it.
 
 Access logs omit query strings, bodies and payment signatures. `clientIp` uses the same resolved identity as the firewall and rate limiter. JSON is recommended for production.
