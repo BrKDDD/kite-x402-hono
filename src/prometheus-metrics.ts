@@ -55,7 +55,14 @@ export class PrometheusMetricsExporter {
   public observeLatency(latencyMs: number): void {
     if (!Number.isFinite(latencyMs) || latencyMs < 0)
       throw new Error("Invalid latency");
-    this.totalLatencyMs += latencyMs;
+    const total = this.totalLatencyMs + latencyMs;
+    // An overflowing total would be rendered as the invalid exposition token
+    // "Infinity", which makes scrapers reject the whole metrics payload.
+    // Reject the sample before mutating either counter so the exporter stays
+    // scrapeable and callers can retry with a bounded observation.
+    if (!Number.isFinite(total))
+      throw new Error("Latency observation exceeds representable total");
+    this.totalLatencyMs = total;
     this.latencyObservations += 1;
   }
 
