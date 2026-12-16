@@ -62,6 +62,90 @@ test("archived summary parser explains malformed and incompatible inputs", async
   }
   expect(() => parseAcceptanceEvidence("{")).toThrow("invalid JSON");
 });
+
+test("archived summary parser rejects internally contradictory PASS summaries", async () => {
+  const report = await runAcceptanceReport();
+  expect(report.ok).toBe(true);
+  expect(parseAcceptanceEvidence(JSON.stringify(report))).toEqual(report);
+
+  const failCheck = (
+    predicate: (check: (typeof report.checks)[number]) => boolean,
+  ) =>
+    report.checks.map((check) =>
+      predicate(check)
+        ? { ...check, ok: false, reason: "assertion_failed" as const }
+        : check,
+    );
+  const forged = [
+    [
+      {
+        ...report,
+        checks: [
+          {
+            suite: "diagnostics",
+            name: "fake_check",
+            ok: false,
+            reason: "assertion_failed",
+          },
+        ],
+      },
+      "known name",
+    ],
+    [
+      {
+        ...report,
+        checks: failCheck((check) => check.name === "unpaid_challenge_matches"),
+      },
+      "ok and suites must match",
+    ],
+    [
+      {
+        ...report,
+        checks: failCheck((check) => check.suite === "retries"),
+      },
+      "ok and suites must match",
+    ],
+    [
+      {
+        ...report,
+        checks: report.checks.map((check, index) =>
+          index === 0
+            ? { ...check, reason: "assertion_failed" as const }
+            : check,
+        ),
+      },
+      "must match its reason",
+    ],
+    [{ ...report, checks: report.checks.slice(1) }, "every known check"],
+    [
+      { ...report, checks: [...report.checks, report.checks[0]] },
+      "every known check",
+    ],
+    [
+      { ...report, suites: { ...report.suites, diagnostics: false } },
+      "ok and suites must match",
+    ],
+  ] as const;
+  for (const [summary, message] of forged) {
+    expect(() => parseAcceptanceEvidence(JSON.stringify(summary))).toThrow(
+      message,
+    );
+  }
+
+  // A suite can fail for non-check reasons (for example recorded cleanup
+  // failures). That is a legitimate FAIL report and must still be readable.
+  const [local, delivery] = await fixtures();
+  const suiteOnlyFailure = summarizeAcceptance(local, {
+    ...delivery,
+    cleanupFailures: ["unpaid"],
+  });
+  expect(suiteOnlyFailure.checks.every((check) => check.ok)).toBe(true);
+  expect(suiteOnlyFailure.ok).toBe(false);
+  expect(parseAcceptanceEvidence(JSON.stringify(suiteOnlyFailure))).toEqual(
+    suiteOnlyFailure,
+  );
+});
+
 test("schema 2 rejects old reports and every failed or missing POST check", async () => {
   const [l, d] = await fixtures();
   const postChecks = l.checks.filter((c) => c.name.startsWith("post_"));
