@@ -473,6 +473,8 @@ Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a U
 
 `ReceiptMemoryCache` stores caller-verified receipts with TTL (milliseconds) and LRU eviction. Both `get` and `has` refresh recency. Inputs/outputs are copied; atomic amounts accept bigint, decimal integer strings, or safe integers (uint256 range). This local cache does not verify payments, provide durable replay protection, or separate chains/assets: callers must scope instances and receipt IDs appropriately. Use the existing `ReceiptStore`/`SettlementReconciler` for indexed receipt queries and reconciliation.
 
+`PaymentAuthCache` accepts only primitive string payment keys, payer addresses and schemes. Non-string values are rejected before modifying the cache or observing its clock; `get()` returns isolated copies for string keys.
+
 `SettlementReconciler.record()` requires a literal boolean `success` value; strings,
 numbers and objects are rejected before network binding, deduplication or capacity
 eviction. Valid failed receipts keep their permissive amount representation for
