@@ -80,7 +80,8 @@ function validate(
     return "invalid_response";
   if (
     body.asset.address.toLowerCase() !== chain.asset.toLowerCase() ||
-    body.asset.decimals !== chain.decimals
+    body.asset.decimals !== chain.decimals ||
+    ("symbol" in body.asset && body.asset.symbol !== chain.symbol)
   )
     return "asset_mismatch";
   if (
