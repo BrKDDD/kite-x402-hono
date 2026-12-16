@@ -168,7 +168,13 @@ export async function checkPaymentChallenge(
     response = await Promise.race([pending, interrupted]);
     if (stopped) return report(stopped);
     if (!response) return report("unreachable");
-    if (response.status >= 300 && response.status < 400)
+    // A 304 is a conditional response, not a redirect: reporting it as one sends
+    // operators looking for a redirect chain the endpoint never had.
+    if (
+      response.status >= 300 &&
+      response.status < 400 &&
+      response.status !== 304
+    )
       return report("redirect");
     if (response.status !== 402) return report("not_payment_required");
     const header = response.headers.get("payment-required");

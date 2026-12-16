@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Report an HTTP 304 from the unpaid challenge check as a conditional response
+  (`not_payment_required`) instead of `redirect`; other 3xx statuses are still
+  reported as redirects. This matches the service probe's 304 classification.
+
 - Add three POST-only HTTP diagnostic acceptance checks; summary schema 2 requires all 21 checks and rejects old inputs missing POST evidence.
 
 - Add explicit challenge CLI POST and bounded UTF-8 JSON file input with redacted errors and subprocess integration tests.
