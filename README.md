@@ -455,6 +455,8 @@ Both `adaptiveRateLimiter()` and `createRateLimiterMiddleware()` preserve downst
 
 Run `bun test tests/rate-limiter-immutable.test.ts` for portable read-only-header and quota regressions. After `npm run build`, run `node --test tests/rate-limiter-immutable-node.mjs` on Node.js 22 to exercise native immutable-header guards. Those tests construct redirects without following them and fetch only from temporary loopback servers. They do not perform a real payment or contact an RPC endpoint.
 
+Both rate limiter helpers and their two limiter classes read each supported option property once during setup, validate that observation and install the same value. Stateful getters cannot replace accepted capacity, refill rate, cleanup interval, window limits, key extractor or key generator values after validation; invalid earlier values fail before later options are read.
+
 ### Optional structured error handler
 
 ```ts
