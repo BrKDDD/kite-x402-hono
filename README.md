@@ -493,7 +493,7 @@ stores caller-provided metadata; it does not verify a payment or prove settlemen
 
 ### Offline configuration preflight
 
-Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bun loads your local `.env`), or `bun dist/cli.js --check-config --json` after building. When using a package release that includes this feature, use `bunx kite-x402-hono --check-config`. Exit code 0 means the startup configuration is accepted; 1 means invalid configuration. Warnings do not change the exit code.
+Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bun loads your local `.env`), or `bun dist/cli.js --check-config --json` after building. When using a package release that includes this feature, use `bunx kite-x402-hono --check-config`. Exit code 0 means the startup configuration is accepted and 1 means invalid configuration. In CI, add `--fail-on-warning` to exit with code 2 for a valid configuration with warnings. The report still uses `ok` to indicate startup validity.
 
 Use `--json` with a diagnostic command. Without one, the CLI exits 1 and writes
 a JSON usage error to stdout instead of starting the gateway.
@@ -504,7 +504,7 @@ Offline preflight warns when an unrecognized `MAINTENANCE_MODE` value leaves dra
 
 If `LOG_FORMAT` or `LOG_ENABLED` is set to an unsupported value, preflight warns
 that startup will use JSON format or leave access logging enabled, respectively.
-These warnings do not stop startup or fail preflight.
+These warnings do not stop startup. In preflight they affect the exit code only with `--fail-on-warning`.
 
 This is offline configuration validation only: it does not bind a server port, contact the upstream or facilitator, prove wallet ownership, or execute a payment. It does not detect misspelled/unknown environment keys. Reachability and real payment acceptance require separate checks.
 
