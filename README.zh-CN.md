@@ -28,6 +28,7 @@ bun run example
 设为 `http://127.0.0.1:8082`。也可设 `EXAMPLE_UPSTREAM_PORT=0` 让系统分配端口，
 然后把示例输出的 URL 填入 `UPSTREAM_URL`。
 运行 `bun run example --help` 可查看端口设置。
+向本地示例服务发送 `GET /fail` 或 `POST /fail` 可模拟 503 响应。
 
 在另一个终端启动代理：
 
@@ -265,6 +266,9 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 可选组件 `PrometheusMetricsExporter` 的 `incPaymentSettled` 方法要求成功和失败结算均传入非负 `bigint` 金额。金额无效时，方法会在更新任何指标前抛出异常。
 
+可选的限流工具（`AdaptiveRateLimiter`、`TokenBucketRateLimiter`、`createRateLimiterMiddleware()` 和 `adaptiveRateLimiter()`）在创建时对每个支持的配置属性只读取一次，校验并安装同一份值。有状态 getter 无法在校验后替换已验证的容量、补充速率、清理间隔、窗口限制或键提取函数；首个值无效时会在读取后续选项前失败。
+可选的 `LatencyHistogram` 会拒绝使累计延迟总和变为非有限数的样本，且不改变已有计数、分桶或平均值；有限的总和仍正常接受。
+
 ### 可选的结构化错误处理器
 
 通过 `app.onError(structuredErrorLogger({ sink: console.error }))` 显式注册；不要使用 `app.use`，因为 Hono 会先处理路由异常。该工具从包根目录导出，注册会替换原有异常处理器，所有捕获异常统一返回 500（包括抛出的 HTTP 异常）；业务响应应正常返回，或另行组合异常策略。默认 `createApp()` 行为保持不变。
@@ -275,11 +279,13 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 `ReceiptMemoryCache` 提供毫秒 TTL 和 LRU 淘汰，读取及 has 查询都会更新访问顺序，输入输出均隔离复制。金额支持 uint256 范围的 bigint、十进制整数字符串或安全整数。它只保存调用者已经验证的回执，不提供支付验证、持久化防重放或自动跨链隔离；不同链和资产应使用独立实例或明确隔离的键。索引查询和对账可使用已有 ReceiptStore、SettlementReconciler。
 
+`PaymentAuthCache` 仅接受原始字符串类型的缓存键、付款人地址和 scheme；非字符串输入会在修改缓存或读取时钟前被拒绝，`get()` 对字符串键返回独立的快照副本。
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` 需要显式接入并替换其他 CORS 中间件。字符串匹配完整 HTTP(S) origin，正则必须匹配整个 origin；凭证需要显式开启。仅合法浏览器预检返回 204，拒绝的预检返回 403，普通 OPTIONS 继续进入支付处理。支持 Payment-Signature、Idempotency-Key 并暴露支付响应头。CORS 不提供身份认证。两项工具均不会由 createApp 自动启用。
 
 ### 离线配置预检
 
-启动网关前执行 `bun src/cli.ts --check-config`（Bun 自动读取本地 `.env`）；构建后可用 `bun dist/cli.js --check-config --json` 输出机器可读报告。安装包含此功能的新版本后，可使用 `bunx kite-x402-hono --check-config`。配置通过退出码为 0，配置错误为 1；警告不改变退出码。
+启动网关前执行 `bun src/cli.ts --check-config`（Bun 自动读取本地 `.env`）。构建后可用 `bun dist/cli.js --check-config --json` 输出机器可读报告。安装包含此功能的新版本后，可使用 `bunx kite-x402-hono --check-config`。配置通过退出码为 0，配置错误为 1。CI 可加上 `--fail-on-warning`，在配置有效但有警告时返回 2。报告中的 `ok` 仍表示配置能否通过启动校验。
 
 `--json` 需与诊断命令一起使用。单独使用时，CLI 向标准输出写入 JSON 格式的用法错误，
 退出码为 1，不会启动网关。
@@ -289,7 +295,7 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 当 `MAINTENANCE_MODE` 的值无法识别、启动后仍会接收请求时，离线预检会给出警告。使用 `true` 或 `1` 启用维护排空，使用 `false` 或 `0` 显式关闭。
 
 `LOG_FORMAT` 或 `LOG_ENABLED` 设为不支持的值时，预检会提示启动时分别使用 JSON
-格式或保持访问日志开启。这两条警告不会阻止启动，也不会使预检失败。
+格式或保持访问日志开启。这两条警告不会阻止启动，仅在使用 `--fail-on-warning` 时影响预检退出码。
 
 这是离线配置检查，不监听端口、不访问上游或支付服务、不验证钱包所有权，也不执行付款。未知或拼错的环境变量名不在检查范围内。服务连通性和真实支付验收需要另行进行。
 

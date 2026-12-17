@@ -35,18 +35,18 @@ export class AdaptiveRateLimiter {
   private lastCleanupMs: number | undefined;
 
   constructor(options: RateLimiterOptions) {
-    if (options.capacity <= 0 || !Number.isFinite(options.capacity)) {
+    // 每项只读取一次，校验和安装同一份值；无效字段保持原有短路顺序。
+    const capacity = options.capacity;
+    if (capacity <= 0 || !Number.isFinite(capacity)) {
       throw new Error("Rate limiter capacity must be a positive finite number");
     }
-    if (options.capacity > Number.MAX_SAFE_INTEGER) {
+    if (capacity > Number.MAX_SAFE_INTEGER) {
       throw new Error(
         "Rate limiter capacity exceeds safe token accounting range",
       );
     }
-    if (
-      options.refillRatePerSec <= 0 ||
-      !Number.isFinite(options.refillRatePerSec)
-    ) {
+    const refillRatePerSec = options.refillRatePerSec;
+    if (refillRatePerSec <= 0 || !Number.isFinite(refillRatePerSec)) {
       throw new Error(
         "Rate limiter refillRatePerSec must be a positive finite number",
       );
@@ -57,8 +57,8 @@ export class AdaptiveRateLimiter {
         "Rate limiter cleanupIntervalMs must be a positive finite number",
       );
     }
-    this.capacity = options.capacity;
-    this.refillRatePerSec = options.refillRatePerSec;
+    this.capacity = capacity;
+    this.refillRatePerSec = refillRatePerSec;
     this.cleanupIntervalMs = cleanupIntervalMs;
     this.lastCleanupMs = undefined;
   }
@@ -173,14 +173,15 @@ export class AdaptiveRateLimiter {
 export function createRateLimiterMiddleware(
   options: RateLimiterOptions,
 ): MiddlewareHandler {
+  const keyExtractorOption = options.keyExtractor;
   if (
-    options.keyExtractor !== undefined &&
-    typeof options.keyExtractor !== "function"
+    keyExtractorOption !== undefined &&
+    typeof keyExtractorOption !== "function"
   ) {
     throw new Error("Rate limiter keyExtractor must be a function");
   }
   const limiter = new AdaptiveRateLimiter(options);
-  const keyExtractor = options.keyExtractor ?? (() => "global");
+  const keyExtractor = keyExtractorOption ?? (() => "global");
 
   return async (c, next) => {
     c.header("cache-control", "no-store");
@@ -237,17 +238,16 @@ export class TokenBucketRateLimiter {
   private lastCleanup: number | undefined;
 
   constructor(options: TokenBucketOptions) {
-    if (!Number.isFinite(options.rps) || options.rps <= 0) {
+    const rps = options.rps;
+    if (!Number.isFinite(rps) || rps <= 0) {
       throw new Error("Rate limit RPS must be greater than zero");
     }
-    if (options.burst !== undefined && !Number.isFinite(options.burst))
+    const burst = options.burst;
+    if (burst !== undefined && !Number.isFinite(burst))
       throw new Error("Rate limit burst must be finite");
-    this.rps = options.rps;
+    this.rps = rps;
     // 单次请求消耗一个 token；低速率的默认容量也必须能容纳一次请求。
-    this.burst =
-      options.burst && options.burst >= options.rps
-        ? options.burst
-        : Math.max(1, options.rps * 2);
+    this.burst = burst && burst >= rps ? burst : Math.max(1, rps * 2);
     // 容量必须能逐枚扣减；非有限数或过大的浮点值会使配额无法耗尽。
     if (!Number.isFinite(this.burst) || this.burst > Number.MAX_SAFE_INTEGER)
       throw new Error("Rate limit burst exceeds safe token accounting range");
