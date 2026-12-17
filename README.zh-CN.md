@@ -412,7 +412,7 @@ CI 归档 Markdown 摘要；成功退出 0，失败退出 1。
 可输出机器可读的前后报告、套件状态和逐项变化。退出码 0 表示比较完成。
 请检查当前报告结果判断最新验收是否通过。输入无效或无法读取时退出码为 1。
 
-See [Acceptance troubleshooting / 验收排查](docs/acceptance-troubleshooting.md) for failure reason codes and reproduction commands.
+[验收排查指南](docs/acceptance-troubleshooting.md)包含失败原因、生成归档的命令、比较示例和退出码。
 
 See [Diagnostics and acceptance handoff / 诊断与验收交接](docs/diagnostics-handoff.md) for reproduction, package verification and contribution provenance.
 
