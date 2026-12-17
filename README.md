@@ -689,7 +689,7 @@ determine whether the latest run passed. Invalid or unreadable inputs exit 1.
 
 Saved reports passed to `--from-reports` may use UTF-8 with or without a leading byte order mark (BOM).
 
-See [Acceptance troubleshooting / 验收排查](docs/acceptance-troubleshooting.md) for failure reason codes and reproduction commands.
+See [Acceptance troubleshooting](docs/acceptance-troubleshooting.md) for failure reasons, archive commands, comparison output and exit codes.
 
 See [Diagnostics and acceptance handoff / 诊断与验收交接](docs/diagnostics-handoff.md) for reproduction, package verification and contribution provenance.
 
