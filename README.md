@@ -244,6 +244,11 @@ an exactly-once guarantee. Keep upstream idempotency and reconcile uncertain
 charges before retrying. This changes the earlier behavior that allowed a user
 key without the original payment credential to retrieve a cached result.
 
+For direct SDK callers, if copying the replacement body in
+`IdempotencyCache.complete()` throws (for example, after transferring its
+buffer), the error propagates and a live replay keeps its original expiry.
+The byte limit still applies before copying.
+
 Run `bun test tests/idempotency-model.test.ts` for deterministic public-API
 state-machine coverage. Nine seeded traces execute 18,432 actions against an
 independent scan-based model, comparing expiry, admission, completion ordering,

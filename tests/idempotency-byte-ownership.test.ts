@@ -97,3 +97,30 @@ test("mocked paid HTTP replay still executes verify/upstream/settle once", async
   }
   expect(events).toEqual(["verify", "upstream", "settle"]);
 });
+test("a failed replacement preserves the live replay and its original expiry", () => {
+  const cache = complete(new Uint8Array([1, 2]));
+  const original = read(cache);
+  const replacement = new Uint8Array([3]);
+  structuredClone(replacement.buffer, { transfer: [replacement.buffer] });
+
+  expect(() =>
+    cache.complete("key", 201, new Headers(), replacement, 500, 1050),
+  ).toThrow(TypeError);
+  expect(cache.bytes()).toBe(2);
+  expect(read(cache, 1099)).toEqual(original);
+  expect(cache.acquire("key", 100, 1100).status).toBe("acquired");
+  expect(cache.bytes()).toBe(0);
+});
+
+test("a failed first body copy keeps the reservation available to its owner", () => {
+  const cache = new IdempotencyCache();
+  cache.acquire("key", 100, 1000);
+  const input = new Uint8Array([1]);
+  structuredClone(input.buffer, { transfer: [input.buffer] });
+  expect(() =>
+    cache.complete("key", 200, new Headers(), input, 100, 1001),
+  ).toThrow(TypeError);
+  expect(cache.acquire("key", 100, 1002).status).toBe("in_flight");
+  cache.complete("key", 200, new Headers(), new Uint8Array(), 100, 1003);
+  expect(read(cache, 1004).body.byteLength).toBe(0);
+});
