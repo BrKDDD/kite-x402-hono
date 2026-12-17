@@ -30,6 +30,7 @@ with `EXAMPLE_UPSTREAM_PORT=8082 bun run example` and set `UPSTREAM_URL=http://1
 in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
 copy the URL the example prints into `UPSTREAM_URL`.
 Run `bun run example --help` to see the available port settings.
+Use `GET /fail` or `POST /fail` on the local example upstream to simulate a 503 response.
 
 In another terminal in the same directory:
 

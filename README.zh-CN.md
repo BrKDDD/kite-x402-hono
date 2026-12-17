@@ -28,6 +28,7 @@ bun run example
 设为 `http://127.0.0.1:8082`。也可设 `EXAMPLE_UPSTREAM_PORT=0` 让系统分配端口，
 然后把示例输出的 URL 填入 `UPSTREAM_URL`。
 运行 `bun run example --help` 可查看端口设置。
+向本地示例服务发送 `GET /fail` 或 `POST /fail` 可模拟 503 响应。
 
 在另一个终端启动代理：
 
