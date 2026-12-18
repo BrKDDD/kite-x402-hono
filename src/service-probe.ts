@@ -171,7 +171,12 @@ export async function probeService(
           return result;
         });
         response = await Promise.race([pending, deadline]);
-        if (response.status >= 300 && response.status < 400) code = "redirect";
+        if (
+          response.status >= 300 &&
+          response.status < 400 &&
+          response.status !== 304
+        )
+          code = "redirect";
         else if (
           response.status !== 200 &&
           !(path === "/readyz" && response.status === 503)
