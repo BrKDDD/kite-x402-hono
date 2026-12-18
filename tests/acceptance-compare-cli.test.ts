@@ -252,6 +252,23 @@ test("CI mode distinguishes regressions from recovery, existing failures and inp
     expect(compare("failedCheck", "passing").code).toBe(0);
     expect(compare("failedCheck", "failedCheck").code).toBe(0);
     expect(compare("passing", "passing").code).toBe(0);
+    const strict = (after: string, ...flags: string[]) =>
+      runCompare(
+        directory,
+        "failedCheck",
+        after,
+        "--require-current-pass",
+        ...flags,
+      );
+    const persistent = strict("failedCheck", "--json");
+    expect(persistent.code).toBe(2);
+    expect(persistent.stdout).toBe(
+      compare("failedCheck", "failedCheck").stdout,
+    );
+    expect(strict("passing").code).toBe(0);
+    expect(strict("failedSuite").code).toBe(2);
+    expect(strict("failedCheck", "--fail-on-regression").code).toBe(2);
+    expect(strict("missing").code).toBe(1);
     const readable = runCompare(
       directory,
       "passing",
@@ -279,6 +296,7 @@ test("compare help succeeds and an incomplete invocation fails", () => {
   expect(help.code).toBe(0);
   expect(help.stdout).toContain("BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON");
   expect(help.stdout).toContain("--json");
+  expect(help.stdout).toContain("--require-current-pass");
   expect(help.stderr).toBe("");
   expect(runCompare(tmpdir(), "baseline.json").code).toBe(1);
 });
