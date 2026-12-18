@@ -50,33 +50,56 @@ without changing an earlier successful row.
 
 ## Compare archived runs / 比较归档结果
 
-To compare two archived combined JSON summaries, run the comparison command
-with the baseline first and the current run second.
-比较两份归档的汇总 JSON 时，先传基准报告，再传当前报告。
+From the repository root with dependencies installed, capture a baseline before editing, then rebuild and capture the current run. Skip this step if you have two schema 2 summaries.
+在已安装依赖的仓库根目录，改动前保存基准，改动后重新构建并保存当前结果。已有两份 schema 2 摘要时可直接比较。
 
 ```sh
-npm run acceptance:compare -- baseline-summary.json current-summary.json
-npm run --silent acceptance:compare -- baseline-summary.json current-summary.json --json --fail-on-regression
+npm run build
+bun dist/acceptance-report.js --json > baseline.json
+
+# After editing / 完成改动后
+npm run build
+bun dist/acceptance-report.js --json > current.json
 ```
 
-The default terminal summary includes both overall and suite results, plus check changes
-such as `regressed`, `recovered` and `reason_changed`. Exit 0 means the
-comparison completed. Read `current.ok` to determine whether the current run
-passed. Unreadable or invalid inputs exit 1. The command reads the two files
-without rerunning either suite.
-Use `--silent` with npm to keep script banners out of JSON output.
-默认终端摘要包含两份报告的总结果、各套件结果和检查项变化。添加 `--json` 可输出机器可读格式。退出码 0 表示比较完成，
-当前验收是否通过请看 `current.ok`。输入无法读取或无效时退出 1。比较只读取归档，
-无需重新运行验收。
+Compare the saved files without rerunning the suites. Put the baseline first to avoid reversing regressions and recoveries.
+比较只读取归档。基准在前，避免把回归和恢复互换。
 
-With `--fail-on-regression`, a PASS to FAIL transition in the overall result,
-either suite or any matched check exits 2 after printing the comparison.
-Recovery alone or a persistent failure exits 0. Invalid inputs still exit 1.
-Use `current.ok` in the JSON output if CI requires every current check to pass.
+```sh
+bun dist/acceptance-compare.js baseline.json current.json
+```
 
-CI 可加 `--fail-on-regression`。总体、任一套件或任一同名同组检查从通过变为失败时，
-命令先输出比较结果，再以 2 退出。仅有恢复或持续失败时退出 0，输入错误时退出 1。
-通过 npm 保存 JSON 时加 `--silent`，避免脚本提示混入结果。
+Example with two passing runs / 两次模拟验收均通过的示例
+
+```text
+Acceptance comparison
+Baseline overall: PASS
+Current overall: PASS
+Overall change: PASS -> PASS (UNCHANGED)
+
+Suites
+diagnostics: PASS -> PASS (UNCHANGED)
+delivery: PASS -> PASS (UNCHANGED)
+
+Checks: unchanged 21
+```
+
+For CI, use `--silent` to keep npm banners out of JSON. The comparison is written even on exit 2.
+CI 中用 `--silent` 去掉 npm 提示。退出码为 2 时也会写入比较结果。
+
+```sh
+npm run --silent acceptance:compare -- baseline.json current.json --json --fail-on-regression > comparison.json
+```
+
+| Exit / 退出码 | Meaning / 含义                                                                                                                                                 |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0             | Comparison completed without triggering the selected rule. 比较完成，未触发所选规则。                                                                          |
+| 1             | Check arguments, paths and input format. 检查参数、路径及摘要格式。                                                                                            |
+| 2             | With `--fail-on-regression`, the overall result, a suite or a matched check went from PASS to FAIL. 启用该选项后，总体、任一套件或同组同名检查从通过变为失败。 |
+
+By default a regression exits 0. Read `current.ok` in `comparison.json` for the current verdict. If `unpaid_challenge_matches` fails twice, even the regression rule can exit 0. Look for `reason_changed` if the cause changed or `recovered` if the check now passes.
+
+默认模式发现回归仍退出 0。查看 `comparison.json` 的 `current.ok` 判断当前验收是否通过。例如，支付挑战检查 `unpaid_challenge_matches` 连续失败时，即使启用回归规则也可能退出 0。失败原因改变时查看 `reason_changed`，恢复通过时查看 `recovered`。
 
 ## Share / 分享
 
