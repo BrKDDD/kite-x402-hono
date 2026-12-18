@@ -176,7 +176,9 @@ Compatibility notes:
   `Cache-Control: no-store` so HTTP caches do not reuse a previous liveness result.
 - `/readyz` checks downstream readiness: the wrapper process is up and the facilitator
   advertises the configured protocol and network. Each probe contacts the facilitator;
-  use an appropriate probe interval. It does not verify upstream health or actual settlement.
+  use an appropriate probe interval. It snapshots the advertised capability list and
+  each kind's fields once, so validation and matching share one observation. It does
+  not verify upstream health or actual settlement.
 - `/metrics` exposes internal diagnostics (uptime, total/active requests, HTTP status
   distribution counts, and process memory usage) without contacting backends.
 - Every response carries an `X-Request-ID` header. Send your own `x-request-id`
