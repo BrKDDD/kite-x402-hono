@@ -290,7 +290,7 @@ partially refilled clients while making room for new clients over time.
 
 #### Optional edge limiter concurrency
 
-`EdgeRateThrottler` retains a per-client window high-water mark after a valid backend counter response. Overlapping calls additionally share their greatest observed window until the entire group settles. A clock rollback while an increment is still unresolved therefore uses the same active window key, rather than opening an earlier key with fresh quota. Different clients remain independent.
+`EdgeRateThrottler` accepts only nonempty primitive string client identifiers. `isAllowed()` rejects non-string, null, undefined and empty identifiers before reading the clock or calling the backend, so JavaScript callers cannot collapse distinct values into the same backend counter key. It retains a per-client window high-water mark after a valid backend counter response. Overlapping calls additionally share their greatest observed window until the entire group settles. A clock rollback while an increment is still unresolved therefore uses the same active window key, rather than opening an earlier key with fresh quota. Different clients remain independent.
 
 The temporary state is released when the last overlapping call settles, including backend errors and invalid counters. Failed new clients still release their capacity reservations; existing committed clients are never evicted to admit another identity. Admission, counter validation and remaining-quota calculations otherwise retain their behavior. The backend must still provide atomic increments and correct counter retention. These are local-instance window-selection guarantees, not proof of cross-worker clock agreement or a replacement for a shared backend policy. This optional helper is not installed by `createApp()` automatically.
 
@@ -422,9 +422,12 @@ across reads (including misses) and writes. Its `createdAt` and `expiresAt` valu
 use that observed clock baseline, which `clear()` retains while removing records.
 Backward wall-clock corrections cannot revive responses already observed expired
 or shorten a newly written TTL. Nonfinite readings are rejected; exact read
-deadlines remain inclusive. This is local retention bookkeeping, not a trusted
-elapsed-time source: unobserved corrections, forward jumps and process restarts
-remain outside its guarantee. The default proxy does not install this utility.
+deadlines remain inclusive. `defaultTtlSeconds` and `maxEntries` are each read
+once during construction, validated, and installed as the same values; a default
+TTL whose millisecond value overflows is rejected at construction. This is local
+retention bookkeeping, not a trusted elapsed-time source: unobserved corrections,
+forward jumps and process restarts remain outside its guarantee. The default
+proxy does not install this utility.
 
 The optional `WebhookDispatcher` derives event ID/type headers from the exact
 serialized envelope covered by its HMAC. It rejects malformed routing metadata
