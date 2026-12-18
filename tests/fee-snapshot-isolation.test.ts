@@ -37,3 +37,62 @@ test("tier configuration is copied before callers can mutate it", () => {
     finalAmountAtomic: 9500n,
   });
 });
+
+test("class-backed fee tiers retain their declared values at construction", () => {
+  let discount = 500;
+  const reads = { name: 0, minCumulativeVolumeAtomic: 0, discountBps: 0 };
+  class PartnerTier {
+    get name() {
+      reads.name++;
+      return "Partner";
+    }
+    get minCumulativeVolumeAtomic() {
+      reads.minCumulativeVolumeAtomic++;
+      return 10n;
+    }
+    get discountBps() {
+      reads.discountBps++;
+      return discount;
+    }
+  }
+
+  const tier = Object.defineProperty(new PartnerTier(), "metadata", {
+    enumerable: true,
+    get() {
+      throw new Error("Unexpected read of tier metadata");
+    },
+  });
+  const scheduler = new TieredFeeScheduler({ tiers: [tier] });
+  const once = { name: 1, minCumulativeVolumeAtomic: 1, discountBps: 1 };
+  expect(reads).toEqual(once);
+  discount = 1000;
+  expect(scheduler.calculateFee("payer", 10000n).tierName).toBe("Standard");
+  scheduler.recordPayment("payer", 10n);
+  expect(scheduler.calculateFee("payer", 10000n)).toMatchObject({
+    tierName: "Partner",
+    discountBps: 500,
+    finalAmountAtomic: 9500n,
+  });
+  expect(reads).toEqual(once);
+});
+
+test.each([
+  // Deliberately invalid runtime input from an untyped consumer.
+  { label: "number threshold", threshold: 10 as unknown as bigint, bps: 500 },
+  { label: "negative threshold", threshold: -1n, bps: 500 },
+  { label: "discount above 100%", threshold: 10n, bps: 10001 },
+  { label: "fractional discount", threshold: 10n, bps: 0.5 },
+])("rejects a getter-backed tier with a $label", ({ threshold, bps }) => {
+  class InvalidTier {
+    name = "Partner";
+    get minCumulativeVolumeAtomic() {
+      return threshold;
+    }
+    get discountBps() {
+      return bps;
+    }
+  }
+  expect(() => new TieredFeeScheduler({ tiers: [new InvalidTier()] })).toThrow(
+    "Invalid fee tier",
+  );
+});
