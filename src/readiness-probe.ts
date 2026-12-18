@@ -33,6 +33,14 @@ export interface ReadinessProbeOptions {
   timeoutMs?: number;
 }
 
+function discardBody(response: Response): void {
+  try {
+    void response.body?.cancel().catch(() => {});
+  } catch {
+    // Cleanup must preserve the probe result and GET fallback.
+  }
+}
+
 export class ReadinessProbe {
   private inFlight: Promise<ReadinessSnapshot> | undefined;
   private lastSnapshot: ReadinessSnapshot | null = null;
@@ -82,14 +90,14 @@ export class ReadinessProbe {
         redirect: "error",
       });
       if ([405, 501].includes(response.status)) {
-        void response.body?.cancel().catch(() => {});
+        discardBody(response);
         response = await fetch(target.url, {
           method: "GET",
           signal: controller.signal,
           redirect: "error",
         });
       }
-      void response.body?.cancel().catch(() => {});
+      discardBody(response);
       const latencyMs = performance.now() - start;
 
       // Status codes < 500 indicate the service is responsive (even 402/404 proves connectivity)
