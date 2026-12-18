@@ -54,7 +54,11 @@ export class ReadinessProbe {
   }
 
   addTarget(target: ProbeTarget): this {
-    const snapshot = { ...target };
+    const snapshot: ProbeTarget = {
+      name: target.name,
+      url: target.url,
+      timeoutMs: target.timeoutMs ?? this.defaultTimeoutMs,
+    };
     const timeout = snapshot.timeoutMs ?? this.defaultTimeoutMs;
     if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2_147_483_647)
       throw new Error("Invalid target timeout");
