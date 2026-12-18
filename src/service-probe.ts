@@ -123,11 +123,12 @@ export async function probeService(
   } catch {
     throw new Error("Supply a valid service HTTP(S) origin.");
   }
+  // The serialized URL retains delimiters for empty queries and fragments.
   if (
     url.username ||
     url.password ||
-    url.search ||
-    url.hash ||
+    url.href.includes("?") ||
+    url.href.includes("#") ||
     url.pathname !== "/" ||
     !["https:", "http:"].includes(url.protocol) ||
     (url.protocol === "http:" &&
