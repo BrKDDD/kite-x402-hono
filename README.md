@@ -422,9 +422,12 @@ across reads (including misses) and writes. Its `createdAt` and `expiresAt` valu
 use that observed clock baseline, which `clear()` retains while removing records.
 Backward wall-clock corrections cannot revive responses already observed expired
 or shorten a newly written TTL. Nonfinite readings are rejected; exact read
-deadlines remain inclusive. This is local retention bookkeeping, not a trusted
-elapsed-time source: unobserved corrections, forward jumps and process restarts
-remain outside its guarantee. The default proxy does not install this utility.
+deadlines remain inclusive. `defaultTtlSeconds` and `maxEntries` are each read
+once during construction, validated, and installed as the same values; a default
+TTL whose millisecond value overflows is rejected at construction. This is local
+retention bookkeeping, not a trusted elapsed-time source: unobserved corrections,
+forward jumps and process restarts remain outside its guarantee. The default
+proxy does not install this utility.
 
 The optional `WebhookDispatcher` derives event ID/type headers from the exact
 serialized envelope covered by its HMAC. It rejects malformed routing metadata

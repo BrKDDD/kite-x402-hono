@@ -269,6 +269,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 可选的限流工具（`AdaptiveRateLimiter`、`TokenBucketRateLimiter`、`createRateLimiterMiddleware()` 和 `adaptiveRateLimiter()`）在创建时对每个支持的配置属性只读取一次，校验并安装同一份值。有状态 getter 无法在校验后替换已验证的容量、补充速率、清理间隔、窗口限制或键提取函数；首个值无效时会在读取后续选项前失败。
 可选的 `LatencyHistogram` 会拒绝使累计延迟总和变为非有限数的样本，且不改变已有计数、分桶或平均值；有限的总和仍正常接受。
 
+可选的 `ResponseCacheStore` 在构造时对 `defaultTtlSeconds` 和 `maxEntries` 各只读取一次，校验并安装同一份值；默认 TTL 换算为毫秒后溢出会在构造时被拒绝。有状态 getter 无法通过校验后替换已安装的缓存限制。
+
 ### 可选的结构化错误处理器
 
 通过 `app.onError(structuredErrorLogger({ sink: console.error }))` 显式注册；不要使用 `app.use`，因为 Hono 会先处理路由异常。该工具从包根目录导出，注册会替换原有异常处理器，所有捕获异常统一返回 500（包括抛出的 HTTP 异常）；业务响应应正常返回，或另行组合异常策略。默认 `createApp()` 行为保持不变。
