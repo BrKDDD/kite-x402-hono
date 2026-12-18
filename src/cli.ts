@@ -247,8 +247,9 @@ if (unsupportedArgument) {
       timer.unref?.();
       void stopped.finally(() => clearTimeout(timer));
     };
-    process.once("SIGINT", () => shutdown("SIGINT"));
-    process.once("SIGTERM", () => shutdown("SIGTERM"));
+    // Keep handling either signal so repeats reach the guard during the drain.
+    process.on("SIGINT", () => shutdown("SIGINT"));
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
   } catch (error) {
     console.error(
       error instanceof Error ? error.message : "Unable to start wrapper",
