@@ -91,11 +91,19 @@ CI 中用 `--silent` 去掉 npm 提示。退出码为 2 时也会写入比较结
 npm run --silent acceptance:compare -- baseline.json current.json --json --fail-on-regression > comparison.json
 ```
 
+To block a release whenever the current summary fails, use the following command. It exits 2 even if the same payment check failed in both runs. Combine both flags to enforce either condition.
+若发布前要求当前验收通过，可用以下命令。即使两次都在同一项支付检查上失败，也会退出 2。两个选项可以同时使用，任一条件触发即退出 2。
+
+```sh
+npm run acceptance:compare -- baseline.json current.json --require-current-pass
+```
+
 | Exit / 退出码 | Meaning / 含义                                                                                                                                                 |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0             | Comparison completed without triggering the selected rule. 比较完成，未触发所选规则。                                                                          |
 | 1             | Check arguments, paths and input format. 检查参数、路径及摘要格式。                                                                                            |
 | 2             | With `--fail-on-regression`, the overall result, a suite or a matched check went from PASS to FAIL. 启用该选项后，总体、任一套件或同组同名检查从通过变为失败。 |
+| 2             | With `--require-current-pass`, `current.ok` is false. 启用此选项时，当前报告总结果为失败。                                                                     |
 
 By default a regression exits 0. Read `current.ok` in `comparison.json` for the current verdict. If `unpaid_challenge_matches` fails twice, even the regression rule can exit 0. Look for `reason_changed` if the cause changed or `recovered` if the check now passes.
 
