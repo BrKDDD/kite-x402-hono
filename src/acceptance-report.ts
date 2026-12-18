@@ -27,18 +27,20 @@ const names = {
   ],
   retries: ["cached_success", "upstream_recovery", "refused_nonce"],
 } as const;
-export type AcceptanceCheckReason =
-  | "passed"
-  | "missing"
-  | "duplicate"
-  | "invalid_result"
-  | "assertion_failed";
+const checkReasons = [
+  "passed",
+  "missing",
+  "duplicate",
+  "invalid_result",
+  "assertion_failed",
+] as const;
+export type AcceptanceCheckReason = (typeof checkReasons)[number];
 export interface AcceptanceEvidence {
   schemaVersion: 2;
   scope: "local-simulation-only";
   ok: boolean;
   checks: {
-    suite: "diagnostics" | "delivery" | "retries";
+    suite: keyof typeof names;
     name: string;
     ok: boolean;
     reason: AcceptanceCheckReason;
@@ -47,6 +49,73 @@ export interface AcceptanceEvidence {
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parseArchivedJson(text: string): unknown {
+  return JSON.parse(text.replace(/^\uFEFF/, ""));
+}
+
+export function parseAcceptanceEvidence(text: string): AcceptanceEvidence {
+  let summary: unknown;
+  try {
+    summary = parseArchivedJson(text);
+  } catch {
+    throw new Error("Acceptance summary contains invalid JSON.");
+  }
+  if (!object(summary)) {
+    throw new Error("Acceptance summary must be a JSON object.");
+  }
+  const { schemaVersion, scope, ok, suites, checks } = summary;
+  if (schemaVersion !== 2) {
+    throw new Error("Acceptance summary requires schemaVersion 2.");
+  }
+  if (scope !== "local-simulation-only") {
+    throw new Error("Acceptance summary requires local-simulation-only scope.");
+  }
+  if (typeof ok !== "boolean") {
+    throw new Error("Acceptance summary requires a boolean ok field.");
+  }
+  if (
+    !object(suites) ||
+    typeof suites.diagnostics !== "boolean" ||
+    typeof suites.delivery !== "boolean"
+  ) {
+    throw new Error(
+      "Acceptance summary requires boolean diagnostics and delivery suite results.",
+    );
+  }
+  if (!Array.isArray(checks)) {
+    throw new Error("Acceptance summary requires a checks array.");
+  }
+  return {
+    schemaVersion,
+    scope,
+    ok,
+    suites: { diagnostics: suites.diagnostics, delivery: suites.delivery },
+    checks: checks.map((check: unknown, index) => {
+      if (!object(check)) {
+        throw new Error(
+          `Acceptance summary checks[${index}] must be an object.`,
+        );
+      }
+      const { suite, name, ok, reason } = check;
+      const knownReason = checkReasons.find((value) => value === reason);
+      if (
+        (suite !== "diagnostics" &&
+          suite !== "delivery" &&
+          suite !== "retries") ||
+        typeof name !== "string" ||
+        !name.trim() ||
+        typeof ok !== "boolean" ||
+        !knownReason
+      ) {
+        throw new Error(
+          `Acceptance summary checks[${index}] requires a known suite, nonempty name, boolean ok and known reason.`,
+        );
+      }
+      return { suite, name, ok, reason: knownReason };
+    }),
+  };
+}
 /** Project only known check identifiers and strict booleans. Never copy raw data.
  * Summarizes assertions, not an authenticated proof of execution.
  */
@@ -185,10 +254,16 @@ async function runCli(args: string[]): Promise<number> {
   let report: AcceptanceEvidence;
   if (fromReports) {
     try {
+      // Leave the BOM for parseArchivedJson to remove exactly once.
+      const decoder = new TextDecoder("utf-8", {
+        fatal: true,
+        ignoreBOM: true,
+      });
       const [local, delivery] = await Promise.all(
-        options
-          .slice(1)
-          .map(async (path) => JSON.parse(await readFile(path, "utf8"))),
+        options.slice(1).map(async (path) => {
+          const bytes = await readFile(path);
+          return parseArchivedJson(decoder.decode(bytes));
+        }),
       );
       report = summarizeAcceptance(local, delivery);
     } catch {

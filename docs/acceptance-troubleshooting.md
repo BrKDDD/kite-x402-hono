@@ -48,6 +48,59 @@ cleanup and diagnostic payment counts. A cleanup or execution failure can fail t
 without changing an earlier successful row.
 若所有行通过但套件失败，检查总体结果、scope、数组完整性、清理及诊断支付计数；早先通过的行不能覆盖执行/清理失败。
 
+## Compare archived runs / 比较归档结果
+
+From the repository root with dependencies installed, capture a baseline before editing, then rebuild and capture the current run. Skip this step if you have two schema 2 summaries.
+在已安装依赖的仓库根目录，改动前保存基准，改动后重新构建并保存当前结果。已有两份 schema 2 摘要时可直接比较。
+
+```sh
+npm run build
+bun dist/acceptance-report.js --json > baseline.json
+
+# After editing / 完成改动后
+npm run build
+bun dist/acceptance-report.js --json > current.json
+```
+
+Compare the saved files without rerunning the suites. Put the baseline first to avoid reversing regressions and recoveries.
+比较只读取归档。基准在前，避免把回归和恢复互换。
+
+```sh
+bun dist/acceptance-compare.js baseline.json current.json
+```
+
+Example with two passing runs / 两次模拟验收均通过的示例
+
+```text
+Acceptance comparison
+Baseline overall: PASS
+Current overall: PASS
+Overall change: PASS -> PASS (UNCHANGED)
+
+Suites
+diagnostics: PASS -> PASS (UNCHANGED)
+delivery: PASS -> PASS (UNCHANGED)
+
+Checks: unchanged 21
+```
+
+For CI, use `--silent` to keep npm banners out of JSON. The comparison is written even on exit 2.
+CI 中用 `--silent` 去掉 npm 提示。退出码为 2 时也会写入比较结果。
+
+```sh
+npm run --silent acceptance:compare -- baseline.json current.json --json --fail-on-regression > comparison.json
+```
+
+| Exit / 退出码 | Meaning / 含义                                                                                                                                                 |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0             | Comparison completed without triggering the selected rule. 比较完成，未触发所选规则。                                                                          |
+| 1             | Check arguments, paths and input format. 检查参数、路径及摘要格式。                                                                                            |
+| 2             | With `--fail-on-regression`, the overall result, a suite or a matched check went from PASS to FAIL. 启用该选项后，总体、任一套件或同组同名检查从通过变为失败。 |
+
+By default a regression exits 0. Read `current.ok` in `comparison.json` for the current verdict. If `unpaid_challenge_matches` fails twice, even the regression rule can exit 0. Look for `reason_changed` if the cause changed or `recovered` if the check now passes.
+
+默认模式发现回归仍退出 0。查看 `comparison.json` 的 `current.ok` 判断当前验收是否通过。例如，支付挑战检查 `unpaid_challenge_matches` 连续失败时，即使启用回归规则也可能退出 0。失败原因改变时查看 `reason_changed`，恢复通过时查看 `recovered`。
+
 ## Share / 分享
 
 Share the sanitized summary, source commit and CI URL separately. Review detailed outputs

@@ -12,9 +12,9 @@ export interface AdaptiveRateLimiterOptions {
 export function adaptiveRateLimiter(
   options: AdaptiveRateLimiterOptions,
 ): MiddlewareHandler {
-  if (typeof options?.keyGenerator !== "function")
+  const keyGenerator = options?.keyGenerator;
+  if (typeof keyGenerator !== "function")
     throw new Error("A trusted keyGenerator is required");
-  const keyGenerator = options.keyGenerator;
   const windowMs = options.windowMs ?? 60000;
   const maxRequests = options.maxRequests ?? 120;
   const limiter = new SlidingWindowLimiter(windowMs, maxRequests);

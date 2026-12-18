@@ -31,6 +31,9 @@ bun dist/acceptance-report.js --from-reports reports/local-acceptance.json repor
 bun dist/acceptance-report.js --from-reports reports/local-acceptance.json reports/delivery-acceptance.json --json
 ```
 
+Either saved JSON file may begin with a UTF-8 BOM.
+两份 UTF-8 JSON 报告均可带文件头 BOM。
+
 ## What each command establishes / 每条命令证明什么
 
 | Command                                                                           | Evidence / 证据                                                      | Boundary / 边界                                                            |

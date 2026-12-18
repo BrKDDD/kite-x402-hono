@@ -57,6 +57,24 @@ test("the report CLI summarizes saved assertions and preserves their verdict", a
     expect(success.exitCode).toBe(0);
     expect(success.stdout.toString()).toContain("Result: PASS");
 
+    for (const [localBom, deliveryBom] of [
+      [true, false],
+      [false, true],
+      [true, true],
+    ]) {
+      await Bun.write(
+        localPath,
+        (localBom ? "\uFEFF" : "") + JSON.stringify(local),
+      );
+      await Bun.write(
+        deliveryPath,
+        (deliveryBom ? "\uFEFF" : "") + JSON.stringify(delivery),
+      );
+      const replay = runCli("acceptance-report", ...args);
+      expect(replay.exitCode).toBe(0);
+      expect(replay.stdout.toString()).toBe(success.stdout.toString());
+    }
+
     const failing = "valid_configuration";
     await Bun.write(
       localPath,
@@ -78,11 +96,18 @@ test("the report CLI summarizes saved assertions and preserves their verdict", a
       reason: "assertion_failed",
     });
 
-    await Bun.write(deliveryPath, "incomplete JSON");
-    const malformed = runCli("acceptance-report", ...args);
-    expect(malformed.exitCode).toBe(1);
-    expect(malformed.stderr.toString()).toContain("Could not read");
-    expect(malformed.stdout.toString()).toBe("");
+    for (const invalid of [
+      "incomplete JSON",
+      "\uFEFF\uFEFF" + JSON.stringify(delivery),
+    ]) {
+      await Bun.write(deliveryPath, invalid);
+      const malformed = runCli("acceptance-report", ...args);
+      expect(malformed.exitCode).toBe(1);
+      expect(malformed.stderr.toString()).toBe(
+        "Could not read the saved acceptance reports as JSON.\n",
+      );
+      expect(malformed.stdout.toString()).toBe("");
+    }
     const missingArgument = runCli(
       "acceptance-report",
       "--from-reports",

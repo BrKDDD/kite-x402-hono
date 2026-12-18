@@ -318,12 +318,16 @@ export function createApp(
   // Initialize lazily so /healthz never needs network access and startup errors stay request-scoped.
   let initialization: Promise<void> | undefined;
   app.get("/healthz", (c) =>
-    c.json({
-      ok: true,
-      network: config.chain.network,
-      asset: config.chain.symbol,
-      price: `$${config.price}`,
-    }),
+    c.json(
+      {
+        ok: true,
+        network: config.chain.network,
+        asset: config.chain.symbol,
+        price: `$${config.price}`,
+      },
+      200,
+      { "cache-control": "no-store" },
+    ),
   );
   // Standard Kubernetes liveness probe (independent of facilitator and network dependencies)
   app.get("/livez", (c) =>
