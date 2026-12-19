@@ -285,6 +285,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 `PaymentAuthCache` 仅接受原始字符串类型的缓存键、付款人地址和 scheme；非字符串输入会在修改缓存或读取时钟前被拒绝，`get()` 对字符串键返回独立的快照副本。
 
+`SettlementReconciler.query()` 对 `payer`、`success` 和 `limit` 过滤字段各只读取一次，校验与过滤使用同一份观测值，避免有状态 getter 在校验后改变查询结果。
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` 需要显式接入并替换其他 CORS 中间件。字符串匹配完整 HTTP(S) origin，正则必须匹配整个 origin；凭证需要显式开启。仅合法浏览器预检返回 204，拒绝的预检返回 403，普通 OPTIONS 继续进入支付处理。支持 Payment-Signature、Idempotency-Key 并暴露支付响应头。CORS 不提供身份认证。两项工具均不会由 createApp 自动启用。
 
 ### 离线配置预检
