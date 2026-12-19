@@ -18,6 +18,62 @@ export interface WebhookEndpointConfig {
   timeoutMs?: number;
 }
 
+function cancelResponseBody(response: Response): void {
+  try {
+    void response.body?.cancel().catch(() => {});
+  } catch {
+    /* 通知结果不受清理适配器异常影响。 */
+  }
+}
+
+/** 只限制等待通知响应，不承诺撤销已发出的通知或付款。 */
+function waitForResponse(
+  send: () => Promise<Response>,
+  signal: AbortSignal,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    let abortFallback: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      signal.removeEventListener("abort", onAbort);
+      if (abortFallback !== undefined) clearTimeout(abortFallback);
+    };
+    const fail = (reason: unknown) => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      reject(reason);
+    };
+    const onAbort = () => {
+      // 让遵守abort的适配器先保留原错误；忽略信号时下一轮也必须结束等待。
+      abortFallback = setTimeout(() => fail(signal.reason), 0);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) {
+      fail(signal.reason);
+      return;
+    }
+    let delivery: Promise<Response>;
+    try {
+      delivery = send();
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    // Promise.resolve兼容原先await支持的直接Response和thenable适配器。
+    Promise.resolve(delivery).then((response) => {
+      if (finished || signal.aborted) {
+        cancelResponseBody(response);
+        if (!finished) fail(signal.reason);
+        return;
+      }
+      finished = true;
+      cleanup();
+      resolve(response);
+    }, fail);
+  });
+}
+
 export class WebhookDispatcher {
   public static signPayload(payload: string, secret: string): string {
     return createHmac("sha256", secret).update(payload).digest("hex");
@@ -66,24 +122,25 @@ export class WebhookDispatcher {
       if (headerId !== id) throw new Error("Invalid webhook event envelope");
       const signature = this.signPayload(serialized, endpoint.secret);
       timeout = setTimeout(() => controller.abort(), timeoutMs);
-      const resp = await fetchFn(endpoint.url, {
-        method: "POST",
-        redirect: "error",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Kite-Signature": signature,
-          "X-Kite-Event-Id": id,
-          "X-Kite-Event-Type": eventType,
-        },
-        body: serialized,
-        signal: controller.signal,
-      });
+      // 等待时限与签名正文元数据分别保留：中止不证明接收方未处理通知。
+      const resp = await waitForResponse(
+        () =>
+          fetchFn(endpoint.url, {
+            method: "POST",
+            redirect: "error",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Kite-Signature": signature,
+              "X-Kite-Event-Id": id,
+              "X-Kite-Event-Type": eventType,
+            },
+            body: serialized,
+            signal: controller.signal,
+          }),
+        controller.signal,
+      );
 
-      try {
-        void resp.body?.cancel().catch(() => {});
-      } catch {
-        /* best effort */
-      }
+      cancelResponseBody(resp);
       return {
         success: resp.ok,
         status: resp.status,
