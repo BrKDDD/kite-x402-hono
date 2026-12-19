@@ -277,7 +277,7 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 通过 `app.onError(structuredErrorLogger({ sink: console.error }))` 显式注册；不要使用 `app.use`，因为 Hono 会先处理路由异常。该工具从包根目录导出，注册会替换原有异常处理器，所有捕获异常统一返回 500（包括抛出的 HTTP 异常）；业务响应应正常返回，或另行组合异常策略。默认 `createApp()` 行为保持不变。
 
-响应为 `{ error: "internal_error", requestId }`，禁止缓存。沿用经过校验的 `X-Request-ID`，缺失或非法时生成 UUID；不再新增 `X-Trace-ID`。服务端输出 JSON 日志，默认不记录原始异常消息。`includeStack: true` 仅在服务端日志中加入堆栈，日志可能因此包含敏感信息。外层自定义请求 ID 中间件应保留错误响应已有的 ID。
+响应为 `{ error: "internal_error", requestId }`，禁止缓存。沿用经过校验的 `X-Request-ID`，缺失或非法时生成 UUID；不再新增 `X-Trace-ID`。服务端输出 JSON 日志，默认不记录原始异常消息。只有字面量 `includeStack: true` 才会在服务端日志中加入堆栈（日志可能因此包含敏感信息），且该选项在创建处理器时读取一次。外层自定义请求 ID 中间件应保留错误响应已有的 ID。
 
 ### 可选回执缓存与 CORS 白名单
 
