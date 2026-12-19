@@ -46,8 +46,14 @@ export interface SettlementQuery {
 
 export class SettlementReconciler {
   private receiptsByTx: Map<string, StoredSettlementReceipt> = new Map();
-  private receiptsByPayer: Map<string, StoredSettlementReceipt[]> = new Map();
+  // 两个 Map 使用相同交易键；付款人索引保留插入顺序，淘汰不移动其他回执。
+  private receiptsByPayer = new Map<
+    string,
+    Map<string, StoredSettlementReceipt>
+  >();
+  // 槽位按接受顺序循环使用，长度最多为容量；不移动已有交易哈希。
   private orderedTxHashes: string[] = [];
+  private oldestTxIndex = 0;
   private readonly maxCapacity: number;
   private network: string | undefined;
 
@@ -102,35 +108,26 @@ export class SettlementReconciler {
     if (this.receiptsByTx.has(txKey)) return;
     const stored: StoredSettlementReceipt = { ...snapshot, amountAtomic };
 
-    // Capacity eviction (FIFO)
-    if (this.orderedTxHashes.length >= this.maxCapacity) {
-      const oldestTx = this.orderedTxHashes.shift();
-      if (oldestTx) {
-        const evicted = this.receiptsByTx.get(oldestTx);
-        this.receiptsByTx.delete(oldestTx);
-        if (evicted) {
-          const payerList = this.receiptsByPayer.get(
-            evicted.payer.toLowerCase(),
-          );
-          if (payerList) {
-            const idx = payerList.findIndex(
-              (r) => r.txHash.toLowerCase() === oldestTx,
-            );
-            if (idx !== -1) payerList.splice(idx, 1);
-            if (!payerList.length)
-              this.receiptsByPayer.delete(evicted.payer.toLowerCase());
-          }
-        }
-      }
+    // 重复交易在此前返回，不会续期或移动环形队列的写入位置。
+    if (this.receiptsByTx.size >= this.maxCapacity) {
+      const oldestTx = this.orderedTxHashes[this.oldestTxIndex]!;
+      const evicted = this.receiptsByTx.get(oldestTx)!;
+      this.receiptsByTx.delete(oldestTx);
+      const evictedPayer = evicted.payer.toLowerCase();
+      const payerReceipts = this.receiptsByPayer.get(evictedPayer)!;
+      payerReceipts.delete(oldestTx);
+      if (payerReceipts.size === 0) this.receiptsByPayer.delete(evictedPayer);
+      this.orderedTxHashes[this.oldestTxIndex] = txKey;
+      this.oldestTxIndex = (this.oldestTxIndex + 1) % this.maxCapacity;
+    } else {
+      this.orderedTxHashes.push(txKey);
     }
 
     this.network ??= stored.network;
     this.receiptsByTx.set(txKey, stored);
-    this.orderedTxHashes.push(txKey);
-
-    const payerList = this.receiptsByPayer.get(payerKey) ?? [];
-    payerList.push(stored);
-    this.receiptsByPayer.set(payerKey, payerList);
+    const payerReceipts = this.receiptsByPayer.get(payerKey) ?? new Map();
+    payerReceipts.set(txKey, stored);
+    this.receiptsByPayer.set(payerKey, payerReceipts);
   }
 
   getByTxHash(txHash: string): StoredSettlementReceipt | undefined {
@@ -139,9 +136,10 @@ export class SettlementReconciler {
   }
 
   getByPayer(payer: string): StoredSettlementReceipt[] {
-    return (this.receiptsByPayer.get(payer.toLowerCase()) ?? []).map((r) => ({
-      ...r,
-    }));
+    return Array.from(
+      this.receiptsByPayer.get(payer.toLowerCase())?.values() ?? [],
+      (r) => ({ ...r }),
+    );
   }
 
   query(filter: SettlementQuery = {}): StoredSettlementReceipt[] {
@@ -199,5 +197,6 @@ export class SettlementReconciler {
     this.receiptsByTx.clear();
     this.receiptsByPayer.clear();
     this.orderedTxHashes = [];
+    this.oldestTxIndex = 0;
   }
 }
