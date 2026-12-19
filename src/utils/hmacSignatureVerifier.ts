@@ -25,11 +25,11 @@ export async function verifyHmacSignature(
   let message = payload;
   if (timestampHeader !== undefined) {
     const timestamp = Number(timestampHeader);
-    if (
-      !/^\d+$/.test(timestampHeader) ||
-      !Number.isSafeInteger(timestamp) ||
-      Math.abs(Date.now() - timestamp) > maxToleranceMs
-    )
+    if (!/^\d+$/.test(timestampHeader) || !Number.isSafeInteger(timestamp))
+      return { isValid: false, error: "Invalid or expired timestamp" };
+    const now = Date.now();
+    // NaN不能让时效比较失效后继续认证；原有有限时间容忍策略保持不变。
+    if (!Number.isFinite(now) || Math.abs(now - timestamp) > maxToleranceMs)
       return { isValid: false, error: "Invalid or expired timestamp" };
     message = `${timestampHeader}.${payload}`;
   }
