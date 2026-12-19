@@ -258,6 +258,11 @@ export async function proxy(
         { status: 502 },
       );
     }
+    // 响应兑现与调用方取消可能发生在同一轮；空正文也必须保留已有的取消诊断。
+    if (controller.signal.aborted) {
+      cancelResponseBody(upstream);
+      controller.signal.throwIfAborted();
+    }
     const bytes = await readLimited(
       upstream.body,
       config.maxBodyBytes,
