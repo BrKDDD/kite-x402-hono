@@ -1,4 +1,3 @@
-import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { checkConfig } from "./config-preflight.js";
 import { probeService } from "./service-probe.js";
@@ -16,6 +15,8 @@ export interface LocalAcceptanceReport {
  * The simulated facilitator refuses all payment operations.
  */
 export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
+  // 仅实际模拟验收需要网关；帮助和参数错误不应加载支付运行依赖。
+  const { createApp } = await import("./app.js");
   const checks: LocalAcceptanceReport["checks"] = [];
   const paymentCalls = { verify: 0, upstream: 0, settle: 0 };
   const env = {
