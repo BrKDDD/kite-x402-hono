@@ -82,6 +82,14 @@ export function checkConfig(
         message:
           "Network is unset: startup defaults to Kite mainnet. Select testnet explicitly for development.",
       });
+    // 拼写或大小写错误会保持转发头信任关闭；预检只报告启动时的实际默认行为。
+    const proxyTrust = env.TRUST_PROXY_HEADERS?.trim();
+    if (proxyTrust && proxyTrust !== "true" && proxyTrust !== "false")
+      report.warnings.push({
+        field: "TRUST_PROXY_HEADERS",
+        message:
+          "Use true or false; startup leaves forwarded-header trust disabled for unsupported values.",
+      });
     if (config.trustProxyHeaders && !config.trustedProxyCidrs?.length)
       report.warnings.push({
         field: "TRUST_PROXY_HEADERS",

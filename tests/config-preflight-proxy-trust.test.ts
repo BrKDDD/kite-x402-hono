@@ -57,6 +57,31 @@ test("proxy_preflight_warns_when_default_trust_ignores_configured_cidrs", () => 
   }
 });
 
+test.each(["TRUE", "yes", "0", "unexpected-proxy-switch"])(
+  "preflight warns when an unsupported proxy trust switch falls back",
+  (setting) => {
+    const env = { ...valid, TRUST_PROXY_HEADERS: setting };
+    expect(loadConfig(env).trustProxyHeaders).toBe(false);
+    const report = checkConfig(env);
+    expect(report.ok).toBe(true);
+    expect(report.errors).toEqual([]);
+    expect(report.warnings.map((warning) => warning.field)).toEqual([
+      "TRUST_PROXY_HEADERS",
+    ]);
+    expect(formatConfigPreflight(report)).toContain("trust disabled");
+    expect(report.warnings[0]!.message).not.toContain(setting);
+  },
+);
+
+test.each([undefined, "  ", " false "])(
+  "default and explicitly disabled proxy trust are quiet without a CIDR list",
+  (setting) => {
+    expect(
+      checkConfig({ ...valid, TRUST_PROXY_HEADERS: setting }).warnings,
+    ).toEqual([]);
+  },
+);
+
 test("proxy_preflight_keeps_enabled_restricted_trust_and_empty_lists_quiet", () => {
   const enabled = checkConfig({
     ...valid,
