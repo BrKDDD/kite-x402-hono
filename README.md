@@ -497,7 +497,11 @@ records remain in-memory bookkeeping, not independent proof of chain settlement.
 
 `ReceiptStore.saveReceipt` retains its bigint-only input contract. Each
 `amountAtomic` must be a nonnegative uint256, including zero and `2^256 - 1`;
-invalid values are rejected before cleanup, overwrite or capacity eviction.
+invalid values are rejected before cleanup, overwrite or capacity eviction. The
+`txHash`, `requestId`, `payerAddress`, `recipientAddress` and `network` metadata
+fields must also be non-empty primitive strings; other runtime types (including
+empty values, boxed strings and objects) are rejected before any archive state
+changes, so no caller-owned reference enters the store.
 `getPayerVolume` still sums valid receipts with arbitrary-precision bigint, so a
 total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
 lookup and owned snapshots remain unchanged. This optional in-memory archive
