@@ -556,6 +556,8 @@ System wall-clock adjustments cannot produce negative or inflated durations.
 Snapshot `timestamp` remains Unix wall time. Cache TTL, concurrent probe sharing,
 target revisions and HTTP transport-health rules are unchanged; these helper
 results do not prove payment verification, settlement or default gateway readiness.
+Failed requests expose only the fixed `Probe request failed` diagnostic in the
+`error` field; raw transport exceptions and target URL details are omitted.
 
 ### Inspect an unpaid payment challenge
 
