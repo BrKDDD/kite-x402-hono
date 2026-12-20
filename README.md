@@ -477,7 +477,7 @@ app.onError(structuredErrorLogger({ sink: (line) => console.error(line) }));
 
 Register with `app.onError`, not `app.use`: Hono handles route exceptions internally before `next()` returns. This opt-in handler replaces the application's previous error handler. Every caught exception becomes a generic HTTP 500, including thrown HTTP exceptions; return deliberate business responses normally or compose a separate error policy. Existing `createApp()` behavior is unchanged unless you replace its handler explicitly.
 
-Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a UUID. IDs are correlation labels, not trusted identities. The response contains `{ error: "internal_error", requestId }` and `Cache-Control: no-store`. Logs are JSON; raw error messages are omitted by default. `includeStack: true` includes stacks only in server logs, which may then contain secrets. This handler does not emit `X-Trace-ID`. A custom outer request-ID middleware should preserve the response ID instead of replacing it.
+Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a UUID. IDs are correlation labels, not trusted identities. The response contains `{ error: "internal_error", requestId }` and `Cache-Control: no-store`. Logs are JSON; raw error messages are omitted by default. Only literal `includeStack: true` includes stacks in server logs, which may then contain secrets; the option is read once when the handler is created. This handler does not emit `X-Trace-ID`. A custom outer request-ID middleware should preserve the response ID instead of replacing it.
 
 ### Optional receipt cache and CORS allowlist
 
@@ -488,7 +488,9 @@ Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a U
 `SettlementReconciler.record()` requires a literal boolean `success` value; strings,
 numbers and objects are rejected before network binding, deduplication or capacity
 eviction. Valid failed receipts keep their permissive amount representation for
-telemetry, and only successful amounts enter the total. These caller-supplied
+telemetry, and only successful amounts enter the total. `query()` snapshots the
+`payer`, `success` and `limit` filter fields once, so validation and filtering use
+the same observed values for getter-backed filters. These caller-supplied
 records remain in-memory bookkeeping, not independent proof of chain settlement.
 
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
@@ -497,7 +499,11 @@ records remain in-memory bookkeeping, not independent proof of chain settlement.
 
 `ReceiptStore.saveReceipt` retains its bigint-only input contract. Each
 `amountAtomic` must be a nonnegative uint256, including zero and `2^256 - 1`;
-invalid values are rejected before cleanup, overwrite or capacity eviction.
+invalid values are rejected before cleanup, overwrite or capacity eviction. The
+`txHash`, `requestId`, `payerAddress`, `recipientAddress` and `network` metadata
+fields must also be non-empty primitive strings; other runtime types (including
+empty values, boxed strings and objects) are rejected before any archive state
+changes, so no caller-owned reference enters the store.
 `getPayerVolume` still sums valid receipts with arbitrary-precision bigint, so a
 total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
 lookup and owned snapshots remain unchanged. This optional in-memory archive
@@ -556,6 +562,8 @@ System wall-clock adjustments cannot produce negative or inflated durations.
 Snapshot `timestamp` remains Unix wall time. Cache TTL, concurrent probe sharing,
 target revisions and HTTP transport-health rules are unchanged; these helper
 results do not prove payment verification, settlement or default gateway readiness.
+Failed requests expose only the fixed `Probe request failed` diagnostic in the
+`error` field; raw transport exceptions and target URL details are omitted.
 
 ### Inspect an unpaid payment challenge
 

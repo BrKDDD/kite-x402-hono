@@ -277,13 +277,17 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 通过 `app.onError(structuredErrorLogger({ sink: console.error }))` 显式注册；不要使用 `app.use`，因为 Hono 会先处理路由异常。该工具从包根目录导出，注册会替换原有异常处理器，所有捕获异常统一返回 500（包括抛出的 HTTP 异常）；业务响应应正常返回，或另行组合异常策略。默认 `createApp()` 行为保持不变。
 
-响应为 `{ error: "internal_error", requestId }`，禁止缓存。沿用经过校验的 `X-Request-ID`，缺失或非法时生成 UUID；不再新增 `X-Trace-ID`。服务端输出 JSON 日志，默认不记录原始异常消息。`includeStack: true` 仅在服务端日志中加入堆栈，日志可能因此包含敏感信息。外层自定义请求 ID 中间件应保留错误响应已有的 ID。
+响应为 `{ error: "internal_error", requestId }`，禁止缓存。沿用经过校验的 `X-Request-ID`，缺失或非法时生成 UUID；不再新增 `X-Trace-ID`。服务端输出 JSON 日志，默认不记录原始异常消息。只有字面量 `includeStack: true` 才会在服务端日志中加入堆栈（日志可能因此包含敏感信息），且该选项在创建处理器时读取一次。外层自定义请求 ID 中间件应保留错误响应已有的 ID。
 
 ### 可选回执缓存与 CORS 白名单
 
 `ReceiptMemoryCache` 提供毫秒 TTL 和 LRU 淘汰，读取及 has 查询都会更新访问顺序，输入输出均隔离复制。金额支持 uint256 范围的 bigint、十进制整数字符串或安全整数。它只保存调用者已经验证的回执，不提供支付验证、持久化防重放或自动跨链隔离；不同链和资产应使用独立实例或明确隔离的键。索引查询和对账可使用已有 ReceiptStore、SettlementReconciler。
 
+`ReceiptStore.saveReceipt` 要求 `txHash`、`requestId`、`payerAddress`、`recipientAddress` 和 `network` 均为非空原始字符串；其他运行时类型（包括空值、包装字符串和对象）会在清理、覆盖或容量淘汰前被拒绝，不会改变已有归档或累计量，也不会保留调用方对象引用。
+
 `PaymentAuthCache` 仅接受原始字符串类型的缓存键、付款人地址和 scheme；非字符串输入会在修改缓存或读取时钟前被拒绝，`get()` 对字符串键返回独立的快照副本。
+
+`SettlementReconciler.query()` 对 `payer`、`success` 和 `limit` 过滤字段各只读取一次，校验与过滤使用同一份观测值，避免有状态 getter 在校验后改变查询结果。
 
 `corsAllowlistValidator({ allowedDomains, credentials: false })` 需要显式接入并替换其他 CORS 中间件。字符串匹配完整 HTTP(S) origin，正则必须匹配整个 origin；凭证需要显式开启。仅合法浏览器预检返回 204，拒绝的预检返回 403，普通 OPTIONS 继续进入支付处理。支持 Payment-Signature、Idempotency-Key 并暴露支付响应头。CORS 不提供身份认证。两项工具均不会由 createApp 自动启用。
 
@@ -319,6 +323,8 @@ bun dist/cli.js --probe-service https://your-gateway.example --network mainnet -
 与通用 ReadinessProbe 的 HTTP 状态探测不同，该工具只请求同一网关的 `/healthz`、`/readyz`、`/.well-known/x402`，校验响应结构、预期 Kite 网络、代币地址/精度及基本支付发现字段。能区分维护模式、支付服务不可用、不支持目标网络，以及连接失败、超时、重定向、HTTP 错误和网络/资产/协议不匹配。发现信息遵循本网关的格式，不代表通用 x402 标准。
 
 使用可选的 `ReadinessProbe` 类时，`check(true)` 会跳过缓存快照。即使另一调用方正在读取缓存，也可以发起强制刷新；刷新期间的并发调用共享同一次实际探测。
+
+请求失败时，快照中的 `error` 仅使用固定诊断文本 `Probe request failed`，不会包含原始传输异常或 URL 详情。
 
 三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。库调用 `probeService({ origin, expectedNetwork, timeoutMs })` 可设置 1–300000 毫秒超时。即使注入的 fetch 忽略取消信号，调用方的等待时间仍受该截止时间限制。探测器会尝试取消迟到的响应体，底层 I/O 的终止和资源释放由传输实现负责。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
 

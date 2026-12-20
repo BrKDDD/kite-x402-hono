@@ -33,6 +33,7 @@ test("readyz reports 503 when the facilitator cannot be reached", async () => {
   expect(response.status).toBe(503);
   const body = (await response.json()) as { ok: boolean; error: string };
   expect(body).toEqual({ ok: false, error: "facilitator_unavailable" });
+  expect(response.headers.get("retry-after")).toBeNull();
   expect(events).toEqual([]);
 });
 
@@ -63,6 +64,7 @@ test("readyz reports 503 when the configured network is not offered", async () =
     error: "network_not_offered",
     network: "eip155:2368",
   });
+  expect(response.headers.get("retry-after")).toBeNull();
 });
 
 test("readyz responds 503 with no-store so probes never cache a stale verdict", async () => {
