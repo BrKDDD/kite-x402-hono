@@ -141,8 +141,14 @@ export class ReceiptStore {
     if (
       typeof snapshot.txHash !== "string" ||
       snapshot.txHash.length === 0 ||
+      typeof snapshot.requestId !== "string" ||
+      snapshot.requestId.length === 0 ||
       typeof snapshot.payerAddress !== "string" ||
       snapshot.payerAddress.length === 0 ||
+      typeof snapshot.recipientAddress !== "string" ||
+      snapshot.recipientAddress.length === 0 ||
+      typeof snapshot.network !== "string" ||
+      snapshot.network.length === 0 ||
       !Number.isFinite(snapshot.timestampMs) ||
       typeof snapshot.amountAtomic !== "bigint" ||
       // 校验单笔金额后才能清理、覆盖或淘汰，避免非法回执改变已有审计记录。
