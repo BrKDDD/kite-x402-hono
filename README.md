@@ -493,6 +493,16 @@ telemetry, and only successful amounts enter the total. `query()` snapshots the
 the same observed values for getter-backed filters. These caller-supplied
 records remain in-memory bookkeeping, not independent proof of chain settlement.
 
+`SettlementReconciler.record()` also requires `txHash`, `payer`, `payTo` and
+`network` to be primitive strings. JavaScript callers that pass numbers, objects
+or boxed `String` values previously hit a `TypeError` from `toLowerCase()`/`trim()`,
+or stored a non-primitive identifier; they are now rejected with a validation
+`Error` before network binding, deduplication or capacity eviction. `null` or
+missing `txHash` keeps the existing "Missing transaction hash" message.
+`getByTxHash()` and `getByPayer()` return no match for non-string lookups, and
+`query()` rejects a non-string `payer` filter (other than `null`) instead of
+silently returning every retained receipt.
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
 
 ### Optional receipt archive amount bounds

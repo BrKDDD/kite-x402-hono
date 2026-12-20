@@ -79,11 +79,24 @@ export class SettlementReconciler {
     if (typeof snapshot.success !== "boolean")
       throw new Error("Invalid settlement success flag");
 
+    // 标识字段必须是原始字符串；非字符串会在 toLowerCase()/trim() 处抛出 TypeError，
+    // 而 String 包装对象虽有这些方法，却会把非原始值写入索引。
+    if (snapshot.txHash != null && typeof snapshot.txHash !== "string")
+      throw new Error("Invalid transaction hash in settlement receipt");
     if (!snapshot.txHash) {
       throw new Error("Missing transaction hash in settlement receipt");
     }
 
-    if (!snapshot.network || snapshot.network.trim() !== snapshot.network)
+    if (typeof snapshot.payer !== "string")
+      throw new Error("Invalid settlement payer");
+    if (typeof snapshot.payTo !== "string")
+      throw new Error("Invalid settlement recipient");
+
+    if (
+      typeof snapshot.network !== "string" ||
+      !snapshot.network ||
+      snapshot.network.trim() !== snapshot.network
+    )
       throw new Error("Invalid settlement network");
     if (this.network !== undefined && snapshot.network !== this.network)
       throw new Error("Settlement network does not match this reconciler");
@@ -134,11 +147,14 @@ export class SettlementReconciler {
   }
 
   getByTxHash(txHash: string): StoredSettlementReceipt | undefined {
+    // 非字符串查询不可能命中任何已存交易，按未找到处理而不是抛 TypeError。
+    if (typeof txHash !== "string") return undefined;
     const found = this.receiptsByTx.get(txHash.toLowerCase());
     return found ? { ...found } : undefined;
   }
 
   getByPayer(payer: string): StoredSettlementReceipt[] {
+    if (typeof payer !== "string") return [];
     return (this.receiptsByPayer.get(payer.toLowerCase()) ?? []).map((r) => ({
       ...r,
     }));
@@ -150,6 +166,9 @@ export class SettlementReconciler {
     let matches: StoredSettlementReceipt[];
 
     const payer = filter.payer;
+    // 与 limit 一样拒绝非法过滤值：静默忽略会把“某付款人”的查询变成返回全部回执。
+    if (payer != null && typeof payer !== "string")
+      throw new Error("Invalid query payer");
     if (payer) {
       matches = this.getByPayer(payer);
     } else {
