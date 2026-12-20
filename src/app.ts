@@ -26,6 +26,11 @@ import { createPaymentProtection } from "./payment-protection.js";
 import { createAccessLogger } from "./logger.js";
 import { clientIpResolver } from "./client-ip.js";
 
+const maintenanceHeaders = {
+  "retry-after": "60",
+  "cache-control": "no-store",
+} as const;
+
 export interface AppOptions {
   facilitator?: FacilitatorClient;
   fetchUpstream?: FetchUpstream;
@@ -390,9 +395,11 @@ export function createApp(
   // advertises the configured protocol and network; this does not prove settlement.
   app.get("/readyz", async (c) => {
     if (config.maintenanceMode) {
-      return c.json({ ok: false, error: "maintenance_mode" }, 503, {
-        "cache-control": "no-store",
-      });
+      return c.json(
+        { ok: false, error: "maintenance_mode" },
+        503,
+        maintenanceHeaders,
+      );
     }
     let kinds: { network: string; scheme: string; x402Version: number }[];
     try {
@@ -487,10 +494,7 @@ export function createApp(
           message: "Service is currently undergoing maintenance",
         },
         503,
-        {
-          "retry-after": "60",
-          "cache-control": "no-store",
-        },
+        maintenanceHeaders,
       );
     }
     try {

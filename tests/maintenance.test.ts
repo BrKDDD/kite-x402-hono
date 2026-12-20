@@ -11,12 +11,13 @@ test("maintenance mode keeps healthz 200 alive", async () => {
   expect(body.ok).toBe(true);
 });
 
-test("maintenance mode causes readyz to return 503 with maintenance_mode", async () => {
+test("maintenance mode gives readiness probes the same 60 second retry delay as paid routes", async () => {
   const { app } = harness({
     env: { MAINTENANCE_MODE: "true" },
   });
   const res = await app.request("/readyz");
   expect(res.status).toBe(503);
+  expect(res.headers.get("retry-after")).toBe("60");
   expect(res.headers.get("cache-control")).toBe("no-store");
   const body = (await res.json()) as { ok: boolean; error: string };
   expect(body).toEqual({ ok: false, error: "maintenance_mode" });
@@ -45,6 +46,7 @@ test("service operates normally when MAINTENANCE_MODE is not set", async () => {
   const { app } = harness();
   const readyRes = await app.request("/readyz");
   expect(readyRes.status).toBe(200);
+  expect(readyRes.headers.get("retry-after")).toBeNull();
 
   const v1Res = await app.request("/v1/echo");
   // Default without payment signature returns 402 challenge
