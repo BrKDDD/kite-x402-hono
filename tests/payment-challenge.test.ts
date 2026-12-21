@@ -75,6 +75,50 @@ describe("unpaid payment challenge diagnostics", () => {
     expect(r.matchedIndex).toBe(2);
     expect(r.alternatives).toHaveLength(3);
   });
+  test.each([
+    ["expectedAmount", "1", "amount_mismatch"],
+    [
+      "expectedPayTo",
+      "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd",
+      "recipient_mismatch",
+    ],
+  ] as const)(
+    "compares against the validated %s",
+    async (field, first, code) => {
+      let reads = 0;
+      const report = await checkPaymentChallenge(
+        {
+          ...options,
+          get [field]() {
+            return ++reads === 1 ? first : options[field];
+          },
+        },
+        async () => challenge({ x402Version: 2, accepts: [entry()] }),
+      );
+      expect(report.code).toBe(code);
+      expect(report.ok).toBe(false);
+      expect(reads).toBe(1);
+    },
+  );
+  test("a GET selection cannot turn into POST on a second read", async () => {
+    let reads = 0;
+    const methods: (string | undefined)[] = [];
+    const report = await checkPaymentChallenge(
+      {
+        ...options,
+        get method(): "GET" | "POST" {
+          return ++reads === 1 ? "GET" : "POST";
+        },
+      },
+      async (_url, init) => {
+        methods.push(init.method);
+        return challenge({ x402Version: 2, accepts: [entry()] });
+      },
+    );
+    expect(methods).toEqual(["GET"]);
+    expect(report.ok).toBe(true);
+    expect(reads).toBe(1);
+  });
   test("supports mainnet and case-insensitive EVM addresses", async () => {
     expect(
       (

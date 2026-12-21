@@ -145,22 +145,27 @@ export class SettlementReconciler {
   }
 
   query(filter: SettlementQuery = {}): StoredSettlementReceipt[] {
+    // Snapshot each filter field once so validation and execution observe the
+    // same caller-supplied value even when it is backed by a stateful getter.
     let matches: StoredSettlementReceipt[];
 
-    if (filter.payer) {
-      matches = this.getByPayer(filter.payer);
+    const payer = filter.payer;
+    if (payer) {
+      matches = this.getByPayer(payer);
     } else {
       matches = Array.from(this.receiptsByTx.values());
     }
 
-    if (filter.success !== undefined) {
-      matches = matches.filter((r) => r.success === filter.success);
+    const success = filter.success;
+    if (success !== undefined) {
+      matches = matches.filter((r) => r.success === success);
     }
 
-    if (filter.limit !== undefined) {
-      if (!Number.isSafeInteger(filter.limit) || filter.limit < 0)
+    const limit = filter.limit;
+    if (limit !== undefined) {
+      if (!Number.isSafeInteger(limit) || limit < 0)
         throw new Error("Invalid query limit");
-      matches = matches.slice(0, filter.limit);
+      matches = matches.slice(0, limit);
     }
 
     return matches.map((r) => ({ ...r }));

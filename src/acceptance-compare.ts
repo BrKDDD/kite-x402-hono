@@ -7,7 +7,7 @@ import {
 } from "./acceptance-comparison.js";
 
 const usage =
-  "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON [--json]";
+  "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON [--json] [--fail-on-regression] [--require-current-pass]";
 
 async function readSummary(path: string, side: "Baseline" | "Current") {
   let text: string;
@@ -91,12 +91,15 @@ export function formatAcceptanceComparison(
 async function runCli(args: string[]): Promise<number> {
   if (args.length === 1 && args[0] === "--help") {
     console.log(
-      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.`,
+      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.\n--fail-on-regression  Exit 2 if the overall result, a suite or a check changed from PASS to FAIL.\n--require-current-pass  Exit 2 if current.ok is false, including persistent failures.\nCompleted comparisons otherwise exit 0. Invalid arguments or inputs exit 1.`,
     );
     return 0;
   }
   const jsonOutput = args.includes("--json");
-  const paths = args.filter((argument) => argument !== "--json");
+  const failOnRegression = args.includes("--fail-on-regression");
+  const requireCurrentPass = args.includes("--require-current-pass");
+  const flags = ["--json", "--fail-on-regression", "--require-current-pass"];
+  const paths = args.filter((argument) => !flags.includes(argument));
   const [baselinePath, currentPath] = paths;
   if (
     paths.length !== 2 ||
@@ -129,6 +132,16 @@ async function runCli(args: string[]): Promise<number> {
             checks,
           ),
     );
+    if (requireCurrentPass && !current.ok) return 2;
+    if (
+      failOnRegression &&
+      (outcomes.overall.change === "regressed" ||
+        Object.values(outcomes.suites).some(
+          (suite) => suite.change === "regressed",
+        ) ||
+        checks.some((check) => check.change === "regressed"))
+    )
+      return 2;
     return 0;
   } catch (error) {
     console.error(

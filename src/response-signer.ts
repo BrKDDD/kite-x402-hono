@@ -118,6 +118,7 @@ export class ResponseSigner {
     };
     const now = Date.now();
     if (
+      typeof responseBody !== "string" ||
       !isReceiptIdentifier(snapshot.paymentTxHash) ||
       !isReceiptIdentifier(snapshot.requestId) ||
       typeof snapshot.bodyHash !== "string" ||

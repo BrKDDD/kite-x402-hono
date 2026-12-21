@@ -73,17 +73,20 @@ export async function checkPaymentChallenge(
   const chain = resolveNetwork(options.expectedNetwork);
   if (!chain)
     throw new Error("Select an expected Kite mainnet or testnet network.");
-  if (!amount(options.expectedAmount))
+  // Accessors can return different values on each read. Compare the values we validate.
+  const expectedAmount = options.expectedAmount;
+  if (!amount(expectedAmount))
     throw new Error(
       "Expected amount must be a canonical positive uint256 atomic amount.",
     );
-  if (!address(options.expectedPayTo))
+  const payTo = options.expectedPayTo;
+  if (!address(payTo))
     throw new Error("Expected recipient must be a nonzero EVM address.");
+  const expectedPayTo = payTo.toLowerCase();
   const timeoutMs = options.timeoutMs ?? 5000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000)
     throw new Error("Challenge timeout must be 1–300000 milliseconds.");
-  const method = options.method === undefined ? "GET" : options.method;
-  const jsonBody = options.jsonBody;
+  const { method = "GET", jsonBody } = options;
   if (method !== "GET" && method !== "POST")
     throw new Error("Challenge method must be GET or POST.");
   if (jsonBody !== undefined) {
@@ -100,9 +103,6 @@ export async function checkPaymentChallenge(
       throw new Error("JSON body must contain valid JSON.");
     }
   }
-  // Snapshot policy before awaiting remote input.
-  const expectedAmount = options.expectedAmount;
-  const expectedPayTo = options.expectedPayTo.toLowerCase();
   const controller = new AbortController();
   const signal = options.signal;
   let stopped: "timeout" | "cancelled" | undefined;
