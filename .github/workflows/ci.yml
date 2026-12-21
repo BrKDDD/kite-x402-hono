@@ -11,8 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -45,13 +45,15 @@ jobs:
           cd "$RUNNER_TEMP/package-smoke"
           npm init -y
           npm install "$PACKAGE"
-          bun node_modules/kite-x402-hono/dist/acceptance-report.js --json
+          bun node_modules/kite-x402-hono/dist/acceptance-report.js --json > installed.json
+          bun "$GITHUB_WORKSPACE/dist/acceptance-report.js" --from-reports "$GITHUB_WORKSPACE/reports/local-acceptance.json" "$GITHUB_WORKSPACE/reports/delivery-acceptance.json" --json > baseline.json
+          node "$GITHUB_WORKSPACE/.github/scripts/check-packed-comparison.mjs" baseline.json installed.json
           bun node_modules/kite-x402-hono/dist/delivery-acceptance.js --json
           bun node_modules/kite-x402-hono/dist/local-acceptance.js --json
-          bun node_modules/kite-x402-hono/dist/cli.js --help
-          test "$(bun node_modules/kite-x402-hono/dist/cli.js --version)" = "$PACKAGE_VERSION"
+          ./node_modules/.bin/kite-x402-hono --help
+          test "$(./node_modules/.bin/kite-x402-hono --version)" = "$PACKAGE_VERSION"
           bun -e 'import { loadConfig, createApp } from "kite-x402-hono"; const app = createApp(loadConfig({PAY_TO: "0x1234567890123456789012345678901234567890", UPSTREAM_URL: "http://127.0.0.1:8081"})); const r = await app.request("/healthz"); if (r.status !== 200) process.exit(1); console.log(await r.text());'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-and-package-evidence
