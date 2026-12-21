@@ -55,7 +55,10 @@ export class PrometheusMetricsExporter {
   public observeLatency(latencyMs: number): void {
     if (!Number.isFinite(latencyMs) || latencyMs < 0)
       throw new Error("Invalid latency");
-    this.totalLatencyMs += latencyMs;
+    const totalLatencyMs = this.totalLatencyMs + latencyMs;
+    // 累加溢出会让平均值和 duration sum 永久变为 Infinity，须先于计数拒绝。
+    if (!Number.isFinite(totalLatencyMs)) throw new Error("Invalid latency");
+    this.totalLatencyMs = totalLatencyMs;
     this.latencyObservations += 1;
   }
 
