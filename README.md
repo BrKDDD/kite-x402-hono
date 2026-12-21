@@ -405,7 +405,7 @@ sum by (job) (rate(x402_facilitator_duration_seconds_count[5m]))
 
 The optional `LatencyHistogram` also rejects any sample that would make its accumulated latency total non-finite, leaving existing counts, buckets and averages unchanged. Finite totals remain accepted.
 
-`/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it.
+`/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it. During maintenance, `/healthz` stays at 200 for liveness. `/readyz` and `/v1/*` return 503 with `Retry-After: 60` and `Cache-Control: no-store`. Use `/readyz` when deciding whether to route requests.
 
 Access logs omit query strings, bodies and payment signatures. `clientIp` uses the same resolved identity as the firewall and rate limiter. JSON is recommended for production.
 
