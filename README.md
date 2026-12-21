@@ -441,6 +441,13 @@ must still authenticate the body before using its fields; notification failure
 does not prove settlement failure or authorize another payment. This utility does
 not add retries or install webhooks on the default proxy.
 
+The optional `shouldCompress(contentLength, mimeType)` helper only accepts a
+finite numeric length of at least 1024 bytes and a string media type. Non-finite
+or non-numeric lengths such as `NaN`, `Infinity`, `undefined`, numeric strings
+and non-string MIME values return `false` instead of admitting the response or
+throwing; valid threshold and media-type matching remain unchanged. It is a
+predicate only and does not enable compression in the default proxy.
+
 ### Optional tiered-fee volume retention
 
 `TieredFeeScheduler` keeps client volumes in monotonic update order. A successful
