@@ -196,7 +196,7 @@ Compatibility notes:
 - Unmatched or unknown routes return structured JSON `404 {"error":"not_found"}` with
   `Cache-Control: no-store` rather than unformatted plaintext error responses.
 
-Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. If committing the reservation before settlement fails (for example, on a non-finite local clock), the request releases the lease for retry instead of leaving the nonce in-flight. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
+Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. If committing the reservation before settlement fails (for example, on a non-finite local clock), the request releases the lease for retry instead of leaving the nonce in-flight. Before reserving a nonce, the middleware snapshots the facilitator's verified payer and the authorization payload/authorization lookups once, so stateful getters cannot reserve a different identity or nonce than the verified payment. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
 
 The nonce guard clamps valid clock observations across reads and writes. A
 backward wall-clock correction before settlement cannot start consumed retention
