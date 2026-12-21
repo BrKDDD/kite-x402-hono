@@ -198,3 +198,73 @@ test("CLI invalid configuration returns JSON and exit code 1", async () => {
     child.kill();
   }
 });
+
+test("preflight explains an unrecognized maintenance setting without echoing it", () => {
+  const env = { ...valid, MAINTENANCE_MODE: "enable-drain" };
+  expect(loadConfig(env).maintenanceMode).toBe(false);
+  const report = checkConfig(env);
+  expect(report.ok).toBe(true);
+  expect(report.warnings.map(({ field }) => field)).toEqual([
+    "MAINTENANCE_MODE",
+  ]);
+  expect(formatConfigPreflight(report)).toContain("maintenance mode disabled");
+  expect(JSON.stringify(report)).not.toContain(env.MAINTENANCE_MODE);
+});
+
+test("maintenance diagnostics follow startup for explicit, blank and unset values", () => {
+  for (const value of [
+    undefined,
+    "",
+    "  ",
+    " false ",
+    "FALSE",
+    "0",
+    " TrUe ",
+    "1",
+  ]) {
+    const env = { ...valid, MAINTENANCE_MODE: value };
+    const enabled = loadConfig(env).maintenanceMode;
+    const report = checkConfig(env);
+    expect(report.ok).toBe(true);
+    expect(report.warnings.map(({ message }) => message)).toEqual(
+      enabled
+        ? ["Maintenance mode is enabled: paid routes and readiness return 503."]
+        : [],
+    );
+  }
+});
+
+test("preflight can require a warning-free configuration for CI", () => {
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  for (const [env, flags, expectedExit, expectedWarnings] of [
+    [{ ...valid, LOG_FORMAT: "plain" }, [], 0, 1],
+    [{ ...valid, LOG_FORMAT: "plain" }, ["--fail-on-warning"], 2, 1],
+    [valid, ["--fail-on-warning"], 0, 0],
+    [{ ...valid, PORT: "0" }, ["--fail-on-warning"], 1, 0],
+  ] as const) {
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        "--no-env-file",
+        cli,
+        "--check-config",
+        "--json",
+        ...flags,
+      ],
+      { cwd: tmpdir(), env, stdout: "pipe", stderr: "pipe", timeout: 4000 },
+    );
+    expect(result.exitCode).toBe(expectedExit);
+    const report = JSON.parse(result.stdout.toString());
+    expect(report.ok).toBe(expectedExit !== 1);
+    expect(report.warnings).toHaveLength(expectedWarnings);
+  }
+  const misplaced = Bun.spawnSync(
+    [process.execPath, "--no-env-file", cli, "--fail-on-warning", "--json"],
+    { cwd: tmpdir(), env: {}, stdout: "pipe", stderr: "pipe", timeout: 4000 },
+  );
+  expect(misplaced.exitCode).toBe(1);
+  expect(JSON.parse(misplaced.stdout.toString())).toEqual({
+    ok: false,
+    error: "--fail-on-warning requires --check-config.",
+  });
+});

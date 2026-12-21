@@ -37,15 +37,17 @@ export class ResponseCacheStore {
   private expiryIndex = new Map<string, number>();
 
   constructor(options: ResponseCacheOptions) {
-    if (
-      !Number.isFinite(options.defaultTtlSeconds) ||
-      options.defaultTtlSeconds <= 0 ||
-      !Number.isSafeInteger(options.maxEntries ?? 1000) ||
-      (options.maxEntries ?? 1000) < 1
-    )
+    // Read each option once so validation and installation use the same value.
+    const defaultTtlSeconds = options.defaultTtlSeconds;
+    if (!Number.isFinite(defaultTtlSeconds) || defaultTtlSeconds <= 0)
       throw new Error("Invalid cache limits");
-    this.defaultTtlMs = options.defaultTtlSeconds * 1000;
-    this.maxEntries = options.maxEntries ?? 1000;
+    const maxEntries = options.maxEntries ?? 1000;
+    if (!Number.isSafeInteger(maxEntries) || maxEntries < 1)
+      throw new Error("Invalid cache limits");
+    const defaultTtlMs = defaultTtlSeconds * 1000;
+    if (!Number.isFinite(defaultTtlMs)) throw new Error("Invalid cache limits");
+    this.defaultTtlMs = defaultTtlMs;
+    this.maxEntries = maxEntries;
   }
 
   public generateKey(method: string, path: string, body?: string): string {

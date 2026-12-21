@@ -1,6 +1,6 @@
 {
   "name": "kite-x402-hono",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Bun and Hono reverse proxy for x402 payments on Kite",
   "type": "module",
   "license": "Apache-2.0",
@@ -59,7 +59,9 @@
     "prepack": "npm run build",
     "acceptance:local": "npm run build && bun dist/local-acceptance.js",
     "acceptance:delivery": "npm run build && bun dist/delivery-acceptance.js",
-    "acceptance:report": "npm run build && bun dist/acceptance-report.js"
+    "acceptance:report": "npm run build && bun dist/acceptance-report.js",
+    "acceptance:compare": "npm run build --silent && bun dist/acceptance-compare.js",
+    "acceptance:compare:json": "npm run build --silent && bun dist/acceptance-compare.js"
   },
   "dependencies": {
     "@x402/core": "2.29.0",

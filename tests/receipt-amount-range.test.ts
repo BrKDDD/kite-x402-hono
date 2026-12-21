@@ -146,3 +146,81 @@ test("receipt archive retains valid expired overwrite and subsequent capacity ac
     clock.mockRestore();
   }
 });
+
+test("volume queries apply retention before summing the payer index", () => {
+  const clock = spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    const store = new ReceiptStore({ retentionMs: 100 });
+    store.saveReceipt(receipt("old", 9n, "Alice", 950));
+    store.saveReceipt(receipt("new", MAX, "ALICE", 1000));
+    clock.mockReturnValue(1050);
+    expect(store.getPayerVolume("alice")).toBe(MAX);
+    clock.mockReturnValue(1100);
+    expect(store.getPayerVolume("Alice")).toBe(0n);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("volume queries respect a custom payer view", () => {
+  class MerchantStore extends ReceiptStore {
+    override getByPayer(payerAddress: string) {
+      return super
+        .getByPayer(payerAddress)
+        .filter((r) => r.network === "local");
+    }
+  }
+  const store = new MerchantStore();
+  store.saveReceipt(receipt("other", 20n));
+  store.saveReceipt({ ...receipt("local", 7n), network: "local" });
+  expect(store.getPayerVolume("0xAlice")).toBe(7n);
+});
+
+test("volume queries invoke an instance payer view once with its receiver", () => {
+  const store = new ReceiptStore();
+  store.saveReceipt(receipt("stored", 11n));
+  const original = store.getByPayer;
+  const failure = new Error("payer view failed");
+  let calls = 0;
+  store.getByPayer = function (this: ReceiptStore, payerAddress: string) {
+    expect(this).toBe(store);
+    calls++;
+    if (payerAddress === "throw") throw failure;
+    return original.call(this, payerAddress).filter(() => false);
+  };
+
+  expect(store.getPayerVolume("0xAlice")).toBe(0n);
+  expect(calls).toBe(1);
+  expect(() => store.getPayerVolume("throw")).toThrow(failure);
+  expect(calls).toBe(2);
+});
+
+test("volume queries support subclasses with the inherited payer view", () => {
+  class InheritedStore extends ReceiptStore {}
+  const store = new InheritedStore();
+  store.saveReceipt(receipt("stored", MAX));
+  expect(store.getPayerVolume("0xALICE")).toBe(MAX);
+});
+
+test("volume queries honor a base prototype payer view and its restoration", () => {
+  const store = new ReceiptStore();
+  store.saveReceipt(receipt("stored", 7n));
+  const original = ReceiptStore.prototype.getByPayer;
+  let calls = 0;
+  try {
+    ReceiptStore.prototype.getByPayer = function (
+      this: ReceiptStore,
+      payerAddress: string,
+    ) {
+      expect(this).toBe(store);
+      expect(payerAddress).toBe("0xALICE");
+      calls++;
+      return original.call(this, payerAddress).filter(() => false);
+    };
+    expect(store.getPayerVolume("0xALICE")).toBe(0n);
+    expect(calls).toBe(1);
+  } finally {
+    ReceiptStore.prototype.getByPayer = original;
+  }
+  expect(store.getPayerVolume("0xALICE")).toBe(7n);
+});
