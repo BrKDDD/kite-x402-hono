@@ -87,8 +87,10 @@ export function createPaymentProtection(
       const lease = storage.getStore()?.lease;
       // Reserve conservatively before settlement: a transport failure may hide a successful charge.
       if (lease && guard) {
-        lease.settling = true;
+        // If commit rejects its clock sample, the request finally block still
+        // releases this in-flight reservation instead of leaking the nonce.
         lease.reservation.commit();
+        lease.settling = true;
       }
       return base.settle(payload, requirements);
     },

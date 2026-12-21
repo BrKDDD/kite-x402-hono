@@ -100,12 +100,12 @@ export class ReadinessProbe {
         latencyMs,
         statusCode: response.status,
       };
-    } catch (err) {
+    } catch {
       return {
         name: target.name,
         healthy: false,
         latencyMs: performance.now() - start,
-        error: err instanceof Error ? err.message : String(err),
+        error: "Probe request failed",
       };
     } finally {
       clearTimeout(timer);

@@ -81,6 +81,16 @@ test("two example servers can run on independently assigned loopback ports", asy
         method: "GET",
       });
     }
+    const failure = await fetch(new URL("/fail", urls[0]!), {
+      method: "POST",
+      body: '{"message":"hello"}',
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(1000),
+    });
+    expect(failure.status).toBe(503);
+    expect(await failure.json()).toEqual({
+      error: "demonstration_upstream_failure",
+    });
   } finally {
     servers.forEach((server) => server.kill());
     await Promise.all(servers.map((server) => server.exited));

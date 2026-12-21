@@ -30,6 +30,7 @@ with `EXAMPLE_UPSTREAM_PORT=8082 bun run example` and set `UPSTREAM_URL=http://1
 in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
 copy the URL the example prints into `UPSTREAM_URL`.
 Run `bun run example --help` to see the available port settings.
+Use `GET /fail` or `POST /fail` on the local example upstream to simulate a 503 response.
 
 In another terminal in the same directory:
 
@@ -175,7 +176,9 @@ Compatibility notes:
   `Cache-Control: no-store` so HTTP caches do not reuse a previous liveness result.
 - `/readyz` checks downstream readiness: the wrapper process is up and the facilitator
   advertises the configured protocol and network. Each probe contacts the facilitator;
-  use an appropriate probe interval. It does not verify upstream health or actual settlement.
+  use an appropriate probe interval. It snapshots the advertised capability list and
+  each kind's fields once, so validation and matching share one observation. It does
+  not verify upstream health or actual settlement.
 - `/metrics` exposes internal diagnostics (uptime, total/active requests, HTTP status
   distribution counts, and process memory usage) without contacting backends.
 - Every response carries an `X-Request-ID` header. Send your own `x-request-id`
@@ -193,7 +196,7 @@ Compatibility notes:
 - Unmatched or unknown routes return structured JSON `404 {"error":"not_found"}` with
   `Cache-Control: no-store` rather than unformatted plaintext error responses.
 
-Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
+Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. If committing the reservation before settlement fails (for example, on a non-finite local clock), the request releases the lease for retry instead of leaving the nonce in-flight. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
 
 The nonce guard clamps valid clock observations across reads and writes. A
 backward wall-clock correction before settlement cannot start consumed retention
@@ -289,7 +292,7 @@ partially refilled clients while making room for new clients over time.
 
 #### Optional edge limiter concurrency
 
-`EdgeRateThrottler` retains a per-client window high-water mark after a valid backend counter response. Overlapping calls additionally share their greatest observed window until the entire group settles. A clock rollback while an increment is still unresolved therefore uses the same active window key, rather than opening an earlier key with fresh quota. Different clients remain independent.
+`EdgeRateThrottler` accepts only nonempty primitive string client identifiers. `isAllowed()` rejects non-string, null, undefined and empty identifiers before reading the clock or calling the backend, so JavaScript callers cannot collapse distinct values into the same backend counter key. It retains a per-client window high-water mark after a valid backend counter response. Overlapping calls additionally share their greatest observed window until the entire group settles. A clock rollback while an increment is still unresolved therefore uses the same active window key, rather than opening an earlier key with fresh quota. Different clients remain independent.
 
 The temporary state is released when the last overlapping call settles, including backend errors and invalid counters. Failed new clients still release their capacity reservations; existing committed clients are never evicted to admit another identity. Admission, counter validation and remaining-quota calculations otherwise retain their behavior. The backend must still provide atomic increments and correct counter retention. These are local-instance window-selection guarantees, not proof of cross-worker clock agreement or a replacement for a shared backend policy. This optional helper is not installed by `createApp()` automatically.
 
@@ -400,6 +403,8 @@ sum by (job) (rate(x402_facilitator_duration_seconds_sum[5m]))
 sum by (job) (rate(x402_facilitator_duration_seconds_count[5m]))
 ```
 
+The optional `LatencyHistogram` also rejects any sample that would make its accumulated latency total non-finite, leaving existing counts, buckets and averages unchanged. Finite totals remain accepted.
+
 `/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it.
 
 Access logs omit query strings, bodies and payment signatures. `clientIp` uses the same resolved identity as the firewall and rate limiter. JSON is recommended for production.
@@ -419,9 +424,12 @@ across reads (including misses) and writes. Its `createdAt` and `expiresAt` valu
 use that observed clock baseline, which `clear()` retains while removing records.
 Backward wall-clock corrections cannot revive responses already observed expired
 or shorten a newly written TTL. Nonfinite readings are rejected; exact read
-deadlines remain inclusive. This is local retention bookkeeping, not a trusted
-elapsed-time source: unobserved corrections, forward jumps and process restarts
-remain outside its guarantee. The default proxy does not install this utility.
+deadlines remain inclusive. `defaultTtlSeconds` and `maxEntries` are each read
+once during construction, validated, and installed as the same values; a default
+TTL whose millisecond value overflows is rejected at construction. This is local
+retention bookkeeping, not a trusted elapsed-time source: unobserved corrections,
+forward jumps and process restarts remain outside its guarantee. The default
+proxy does not install this utility.
 
 The optional `WebhookDispatcher` derives event ID/type headers from the exact
 serialized envelope covered by its HMAC. It rejects malformed routing metadata
@@ -455,6 +463,8 @@ Both `adaptiveRateLimiter()` and `createRateLimiterMiddleware()` preserve downst
 
 Run `bun test tests/rate-limiter-immutable.test.ts` for portable read-only-header and quota regressions. After `npm run build`, run `node --test tests/rate-limiter-immutable-node.mjs` on Node.js 22 to exercise native immutable-header guards. Those tests construct redirects without following them and fetch only from temporary loopback servers. They do not perform a real payment or contact an RPC endpoint.
 
+Both rate limiter helpers and their two limiter classes read each supported option property once during setup, validate that observation and install the same value. Stateful getters cannot replace accepted capacity, refill rate, cleanup interval, window limits, key extractor or key generator values after validation; invalid earlier values fail before later options are read.
+
 ### Optional structured error handler
 
 ```ts
@@ -467,16 +477,20 @@ app.onError(structuredErrorLogger({ sink: (line) => console.error(line) }));
 
 Register with `app.onError`, not `app.use`: Hono handles route exceptions internally before `next()` returns. This opt-in handler replaces the application's previous error handler. Every caught exception becomes a generic HTTP 500, including thrown HTTP exceptions; return deliberate business responses normally or compose a separate error policy. Existing `createApp()` behavior is unchanged unless you replace its handler explicitly.
 
-Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a UUID. IDs are correlation labels, not trusted identities. The response contains `{ error: "internal_error", requestId }` and `Cache-Control: no-store`. Logs are JSON; raw error messages are omitted by default. `includeStack: true` includes stacks only in server logs, which may then contain secrets. This handler does not emit `X-Trace-ID`. A custom outer request-ID middleware should preserve the response ID instead of replacing it.
+Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a UUID. IDs are correlation labels, not trusted identities. The response contains `{ error: "internal_error", requestId }` and `Cache-Control: no-store`. Logs are JSON; raw error messages are omitted by default. Only literal `includeStack: true` includes stacks in server logs, which may then contain secrets; the option is read once when the handler is created. This handler does not emit `X-Trace-ID`. A custom outer request-ID middleware should preserve the response ID instead of replacing it.
 
 ### Optional receipt cache and CORS allowlist
 
 `ReceiptMemoryCache` stores caller-verified receipts with TTL (milliseconds) and LRU eviction. Both `get` and `has` refresh recency. Inputs/outputs are copied; atomic amounts accept bigint, decimal integer strings, or safe integers (uint256 range). This local cache does not verify payments, provide durable replay protection, or separate chains/assets: callers must scope instances and receipt IDs appropriately. Use the existing `ReceiptStore`/`SettlementReconciler` for indexed receipt queries and reconciliation.
 
+`PaymentAuthCache` accepts only primitive string payment keys, payer addresses and schemes. Non-string values are rejected before modifying the cache or observing its clock; `get()` returns isolated copies for string keys.
+
 `SettlementReconciler.record()` requires a literal boolean `success` value; strings,
 numbers and objects are rejected before network binding, deduplication or capacity
 eviction. Valid failed receipts keep their permissive amount representation for
-telemetry, and only successful amounts enter the total. These caller-supplied
+telemetry, and only successful amounts enter the total. `query()` snapshots the
+`payer`, `success` and `limit` filter fields once, so validation and filtering use
+the same observed values for getter-backed filters. These caller-supplied
 records remain in-memory bookkeeping, not independent proof of chain settlement.
 
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
@@ -485,7 +499,11 @@ records remain in-memory bookkeeping, not independent proof of chain settlement.
 
 `ReceiptStore.saveReceipt` retains its bigint-only input contract. Each
 `amountAtomic` must be a nonnegative uint256, including zero and `2^256 - 1`;
-invalid values are rejected before cleanup, overwrite or capacity eviction.
+invalid values are rejected before cleanup, overwrite or capacity eviction. The
+`txHash`, `requestId`, `payerAddress`, `recipientAddress` and `network` metadata
+fields must also be non-empty primitive strings; other runtime types (including
+empty values, boxed strings and objects) are rejected before any archive state
+changes, so no caller-owned reference enters the store.
 `getPayerVolume` still sums valid receipts with arbitrary-precision bigint, so a
 total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
 lookup and owned snapshots remain unchanged. This optional in-memory archive
@@ -493,7 +511,7 @@ stores caller-provided metadata; it does not verify a payment or prove settlemen
 
 ### Offline configuration preflight
 
-Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bun loads your local `.env`), or `bun dist/cli.js --check-config --json` after building. When using a package release that includes this feature, use `bunx kite-x402-hono --check-config`. Exit code 0 means the startup configuration is accepted; 1 means invalid configuration. Warnings do not change the exit code.
+Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bun loads your local `.env`), or `bun dist/cli.js --check-config --json` after building. When using a package release that includes this feature, use `bunx kite-x402-hono --check-config`. Exit code 0 means the startup configuration is accepted and 1 means invalid configuration. In CI, add `--fail-on-warning` to exit with code 2 for a valid configuration with warnings. The report still uses `ok` to indicate startup validity.
 
 Use `--json` with a diagnostic command. Without one, the CLI exits 1 and writes
 a JSON usage error to stdout instead of starting the gateway.
@@ -504,7 +522,7 @@ Offline preflight warns when an unrecognized `MAINTENANCE_MODE` value leaves dra
 
 If `LOG_FORMAT` or `LOG_ENABLED` is set to an unsupported value, preflight warns
 that startup will use JSON format or leave access logging enabled, respectively.
-These warnings do not stop startup or fail preflight.
+These warnings do not stop startup. In preflight they affect the exit code only with `--fail-on-warning`.
 
 This is offline configuration validation only: it does not bind a server port, contact the upstream or facilitator, prove wallet ownership, or execute a payment. It does not detect misspelled/unknown environment keys. Reachability and real payment acceptance require separate checks.
 
@@ -544,6 +562,8 @@ System wall-clock adjustments cannot produce negative or inflated durations.
 Snapshot `timestamp` remains Unix wall time. Cache TTL, concurrent probe sharing,
 target revisions and HTTP transport-health rules are unchanged; these helper
 results do not prove payment verification, settlement or default gateway readiness.
+Failed requests expose only the fixed `Probe request failed` diagnostic in the
+`error` field; raw transport exceptions and target URL details are omitted.
 
 ### Inspect an unpaid payment challenge
 
@@ -682,7 +702,7 @@ determine whether the latest run passed. Invalid or unreadable inputs exit 1.
 
 Saved reports passed to `--from-reports` may use UTF-8 with or without a leading byte order mark (BOM).
 
-See [Acceptance troubleshooting / 验收排查](docs/acceptance-troubleshooting.md) for failure reason codes and reproduction commands.
+See [Acceptance troubleshooting](docs/acceptance-troubleshooting.md) for failure reasons, archive commands, comparison output and exit codes.
 
 See [Diagnostics and acceptance handoff / 诊断与验收交接](docs/diagnostics-handoff.md) for reproduction, package verification and contribution provenance.
 

@@ -11,8 +11,11 @@ export class LatencyHistogram {
   public record(durationMs: number): void {
     if (!Number.isFinite(durationMs) || durationMs < 0)
       throw new Error("Invalid duration");
+    const totalMs = this.sumMs + durationMs;
+    // 累加溢出会让后续平均值永久为 Infinity，须在更新任何计数前拒绝。
+    if (!Number.isFinite(totalMs)) throw new Error("Invalid duration");
     this.totalCount++;
-    this.sumMs += durationMs;
+    this.sumMs = totalMs;
 
     let placed = false;
     for (let i = 0; i < this.buckets.length; i++) {

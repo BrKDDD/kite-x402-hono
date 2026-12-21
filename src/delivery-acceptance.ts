@@ -30,6 +30,25 @@ export interface DeliveryAcceptanceReport {
   }[];
 }
 
+function hasNoStore(value: string | null): boolean {
+  if (value === null) return false;
+  let start = 0;
+  let quoted = false;
+  let found = false;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (quoted && ch === "\\") i++;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === ",") {
+      found ||= value.slice(start, i).trim().toLowerCase() === "no-store";
+      start = i + 1;
+    }
+  }
+  return (
+    !quoted && (found || value.slice(start).trim().toLowerCase() === "no-store")
+  );
+}
+
 /** Local synthetic fixtures only. No cryptographic verification or chain calls. */
 export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport> {
   const retries: DeliveryAcceptanceReport["retries"] = [];
@@ -173,9 +192,10 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
           ok &&=
             body ===
               JSON.stringify({ result: "synthetic-protected-content" }) &&
+            !response.headers.has("idempotent-replayed") &&
             settlement?.success === true &&
             settlement.transaction === "simulation-not-a-chain-transaction" &&
-            !!response.headers.get("cache-control")?.includes("no-store");
+            hasNoStore(response.headers.get("cache-control"));
         } else {
           ok &&= !body.includes("synthetic-protected-content");
           if (name === "upstream_failure")

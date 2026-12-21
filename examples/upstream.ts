@@ -31,7 +31,7 @@ app.get("/echo", (c) =>
 app.post("/echo", async (c) =>
   c.json({ body: await c.req.text(), method: c.req.method }),
 );
-app.get("/fail", (c) =>
+app.on(["GET", "POST"], "/fail", (c) =>
   c.json({ error: "demonstration_upstream_failure" }, 503),
 );
 try {

@@ -62,6 +62,10 @@ export class EdgeRateThrottler {
   public async isAllowed(
     clientId: string,
   ): Promise<{ allowed: boolean; remaining: number }> {
+    // Array.join coerces non-strings and treats null/undefined like ""; reject
+    // them so distinct identities cannot collapse into one backend counter key.
+    if (typeof clientId !== "string" || clientId.length === 0)
+      throw new Error("Invalid edge client identifier");
     const now = this.clock();
     if (!Number.isSafeInteger(now) || now < 0)
       throw new Error("Invalid edge clock");
