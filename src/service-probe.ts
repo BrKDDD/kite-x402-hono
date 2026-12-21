@@ -161,7 +161,12 @@ export async function probeService(
             method: "GET",
             redirect: "manual",
             credentials: "omit",
-            headers: { Accept: "application/json" },
+            cache: "no-store",
+            // Ask intermediaries to revalidate even when fetch has no local cache.
+            headers: {
+              Accept: "application/json",
+              "Cache-Control": "no-cache, no-store",
+            },
             signal: controller.signal,
           }),
         ).then((result) => {
