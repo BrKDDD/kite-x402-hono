@@ -47,7 +47,11 @@ export function formatLogEntry(
   format: LogFormat,
 ): string {
   if (format === "json") {
-    return JSON.stringify(entry);
+    // Unicode-aware line readers also split on NEL and Unicode separators.
+    return JSON.stringify(entry).replace(
+      /[\u0085\u2028\u2029]/g,
+      (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
   }
 
   const color = entry.status >= 500 ? 31 : entry.status >= 400 ? 33 : 32;
