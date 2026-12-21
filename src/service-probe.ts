@@ -117,18 +117,24 @@ export async function probeService(
   options: ServiceProbeOptions,
   fetchFn: FetchProbe = fetch,
 ): Promise<ServiceProbeReport> {
+  const origin = options.origin.trim();
   let url: URL;
   try {
-    url = new URL(options.origin);
+    if (/[\t\r\n]/.test(origin))
+      throw new Error("Embedded whitespace in origin");
+    url = new URL(origin);
   } catch {
     throw new Error("Supply a valid service HTTP(S) origin.");
   }
+  // Inspect the supplied path because URL parsing can normalize it to "/".
+  const hasExplicitPath = /^https?:\/\/[^/\\?#]*[/\\][^?#]/i.test(origin);
   // The serialized URL retains delimiters for empty queries and fragments.
   if (
     url.username ||
     url.password ||
     url.href.includes("?") ||
     url.href.includes("#") ||
+    hasExplicitPath ||
     url.pathname !== "/" ||
     !["https:", "http:"].includes(url.protocol) ||
     (url.protocol === "http:" &&
