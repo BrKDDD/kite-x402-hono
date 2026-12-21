@@ -187,22 +187,30 @@ if (unsupportedArgument) {
     else console.error(message);
     process.exitCode = 1;
   }
-} else if (process.argv.includes("--check-config")) {
+} else if (args.includes("--check-config")) {
   // 离线诊断只加载配置校验，避免初始化服务器依赖。
-  const { checkConfig, formatConfigPreflight } = await import(
-    "./config-preflight.js"
-  );
-  const report = checkConfig();
-  console.log(
-    process.argv.includes("--json")
-      ? JSON.stringify(report)
-      : formatConfigPreflight(report),
-  );
-  process.exitCode = !report.ok
-    ? 1
-    : args.includes("--fail-on-warning") && report.warnings.length > 0
-      ? 2
-      : 0;
+  try {
+    const { checkConfig, formatConfigPreflight } = await import(
+      "./config-preflight.js"
+    );
+    const report = checkConfig();
+    console.log(
+      args.includes("--json")
+        ? JSON.stringify(report)
+        : formatConfigPreflight(report),
+    );
+    process.exitCode = !report.ok
+      ? 1
+      : args.includes("--fail-on-warning") && report.warnings.length > 0
+        ? 2
+        : 0;
+  } catch {
+    const error = "Configuration check could not be completed.";
+    if (args.includes("--json"))
+      console.log(JSON.stringify({ ok: false, error }));
+    else console.error(error);
+    process.exitCode = 1;
+  }
 } else if (args.includes("--json")) {
   console.log(
     JSON.stringify({
