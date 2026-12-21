@@ -145,6 +145,7 @@ export async function probeService(
   const checks = await Promise.all(
     paths.map(async (path): Promise<ServiceEndpointResult> => {
       const controller = new AbortController();
+      const startedAt = performance.now();
       let expire!: () => void;
       const deadline = new Promise<never>((_, reject) => {
         expire = reject;
@@ -200,6 +201,11 @@ export async function probeService(
               : "unreachable";
       } finally {
         clearTimeout(timer);
+        // Promise continuations may run before an overdue timer callback.
+        if (performance.now() - startedAt >= timeoutMs) {
+          controller.abort();
+          code = "timeout";
+        }
         // Do not wait for a remote producer's cancellation to complete.
         discard(response);
       }
