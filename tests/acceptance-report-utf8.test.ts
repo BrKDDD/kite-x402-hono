@@ -37,7 +37,7 @@ test("saved acceptance reports reject malformed UTF-8 before producing a summary
     expect(child.exitCode).toBe(1);
     expect(child.stdout.toString()).toBe("");
     expect(child.stderr.toString()).toBe(
-      "Could not read the saved acceptance reports as JSON.\n",
+      "Local acceptance report could not be read as UTF-8 JSON.\n",
     );
   } finally {
     await rm(directory, { recursive: true, force: true });

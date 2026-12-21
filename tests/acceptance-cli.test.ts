@@ -104,7 +104,7 @@ test("the report CLI summarizes saved assertions and preserves their verdict", a
       const malformed = runCli("acceptance-report", ...args);
       expect(malformed.exitCode).toBe(1);
       expect(malformed.stderr.toString()).toBe(
-        "Could not read the saved acceptance reports as JSON.\n",
+        "Delivery acceptance report could not be read as UTF-8 JSON.\n",
       );
       expect(malformed.stdout.toString()).toBe("");
     }
