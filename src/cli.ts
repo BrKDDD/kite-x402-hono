@@ -231,11 +231,10 @@ if (unsupportedArgument) {
       `Kite x402 Hono listening at ${server.url} (${config.chain.network})`,
     );
     let isShuttingDown = false;
-    const shutdown = (signal: string) => {
+    const shutdown = async (signal: string) => {
       if (isShuttingDown) return;
       isShuttingDown = true;
       console.log(`Received ${signal}, initiating graceful shutdown...`);
-      const stopped = server.stop(false);
       const timeoutMs = config.shutdownTimeoutMs ?? 10000;
       const timer = setTimeout(() => {
         console.warn(
@@ -245,11 +244,22 @@ if (unsupportedArgument) {
         process.exit(0);
       }, timeoutMs);
       timer.unref?.();
-      void stopped.finally(() => clearTimeout(timer));
+      try {
+        await server.stop(false);
+      } catch {
+        console.error("Graceful shutdown failed, forcing connection close.");
+        try {
+          void server.stop(true);
+        } finally {
+          process.exit(1);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
     };
     // Keep handling either signal so repeats reach the guard during the drain.
-    process.on("SIGINT", () => shutdown("SIGINT"));
-    process.on("SIGTERM", () => shutdown("SIGTERM"));
+    process.on("SIGINT", () => void shutdown("SIGINT"));
+    process.on("SIGTERM", () => void shutdown("SIGTERM"));
   } catch (error) {
     console.error(
       error instanceof Error ? error.message : "Unable to start wrapper",
