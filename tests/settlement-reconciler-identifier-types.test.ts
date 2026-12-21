@@ -127,3 +127,63 @@ describe("SettlementReconciler lookups with non-string identifiers", () => {
     expect(store.query({})).toHaveLength(2);
   });
 });
+
+describe("SettlementReconciler constructor network", () => {
+  const invalidNetworks: [string, unknown][] = [
+    ["number", 2366],
+    ["zero", 0],
+    ["object", {}],
+    ["boolean", true],
+    ["false", false],
+    ["null", null],
+    ["symbol", Symbol("eip155:2366")],
+    ["boxed String", new String("eip155:2366")],
+    ["whitespace-padded string", " eip155:2366"],
+    ["trailing whitespace", "eip155:2366 "],
+    ["whitespace-only string", " "],
+    ["empty string", ""],
+    [
+      "self-trimming object",
+      {
+        trim() {
+          return this;
+        },
+      },
+    ],
+  ];
+
+  for (const [label, network] of invalidNetworks) {
+    test("rejects " + label + " with Invalid settlement network", () => {
+      let caught: unknown;
+      try {
+        new SettlementReconciler(10, network as string);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(TypeError);
+      expect((caught as Error).message).toBe("Invalid settlement network");
+    });
+  }
+
+  test("accepts a primitive string network and records matching receipts", () => {
+    const store = new SettlementReconciler(10, "eip155:2366");
+    store.record(receipt("0x1111", { network: "eip155:2366" }));
+    expect(store.size()).toBe(1);
+    expect(store.getByTxHash("0x1111")?.network).toBe("eip155:2366");
+    expect(() =>
+      store.record(receipt("0x2222", { network: "eip155:2368" })),
+    ).toThrow("Settlement network does not match this reconciler");
+    expect(store.size()).toBe(1);
+  });
+
+  test("still binds an omitted network from the first accepted receipt", () => {
+    const store = new SettlementReconciler(10);
+    store.record(receipt("0x1111"));
+    expect(store.getByTxHash("0x1111")?.network).toBe("eip155:2368");
+    expect(() =>
+      store.record(receipt("0x2222", { network: "eip155:2366" })),
+    ).toThrow("Settlement network does not match this reconciler");
+    expect(store.size()).toBe(1);
+  });
+});

@@ -289,7 +289,7 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 `SettlementReconciler.query()` 对 `payer`、`success` 和 `limit` 过滤字段各只读取一次，校验与过滤使用同一份观测值，避免有状态 getter 在校验后改变查询结果。
 
-`SettlementReconciler.record()` 还要求 `txHash`、`payer`、`payTo` 和 `network` 为原始字符串。JavaScript 调用方传入数字、对象或包装 `String` 时，原先会在 `toLowerCase()`/`trim()` 处抛出 `TypeError`，或把非原始标识写入索引；现在会在网络绑定、去重或容量淘汰之前以校验 `Error` 拒绝。`txHash` 为 `null` 或缺失时仍沿用原有的 “Missing transaction hash” 提示。`getByTxHash()` 和 `getByPayer()` 对非字符串查询返回未命中；`query()` 会拒绝非字符串（`null` 除外）的 `payer` 过滤条件，而不是静默返回全部保留回执。
+`SettlementReconciler.record()` 还要求 `txHash`、`payer`、`payTo` 和 `network` 为原始字符串。JavaScript 调用方传入数字、对象或包装 `String` 时，原先会在 `toLowerCase()`/`trim()` 处抛出 `TypeError`，或把非原始标识写入索引；现在会在网络绑定、去重或容量淘汰之前以校验 `Error` 拒绝。构造函数显式传入的 `network` 同样必须是非空且无首尾空白的原始字符串：非原始值、空字符串或未修剪的值会以 `Error("Invalid settlement network")` 拒绝，而不会在 `trim()` 处抛出 `TypeError`，包装 `String` 也不会被存成网络绑定。省略 `network` 时仍由第一条被接受的回执完成绑定。`txHash` 为 `null` 或缺失时仍沿用原有的 “Missing transaction hash” 提示。`getByTxHash()` 和 `getByPayer()` 对非字符串查询返回未命中；`query()` 会拒绝非字符串（`null` 除外）的 `payer` 过滤条件，而不是静默返回全部保留回执。
 
 `corsAllowlistValidator({ allowedDomains, credentials: false })` 需要显式接入并替换其他 CORS 中间件。字符串匹配完整 HTTP(S) origin，正则必须匹配整个 origin；凭证需要显式开启。仅合法浏览器预检返回 204，拒绝的预检返回 403，普通 OPTIONS 继续进入支付处理。支持 Payment-Signature、Idempotency-Key 并暴露支付响应头。CORS 不提供身份认证。两项工具均不会由 createApp 自动启用。
 

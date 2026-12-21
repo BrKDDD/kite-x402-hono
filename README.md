@@ -497,7 +497,11 @@ records remain in-memory bookkeeping, not independent proof of chain settlement.
 `network` to be primitive strings. JavaScript callers that pass numbers, objects
 or boxed `String` values previously hit a `TypeError` from `toLowerCase()`/`trim()`,
 or stored a non-primitive identifier; they are now rejected with a validation
-`Error` before network binding, deduplication or capacity eviction. `null` or
+`Error` before network binding, deduplication or capacity eviction. An explicit
+constructor `network` follows the same rule: a non-primitive, empty, or untrimmed
+value is rejected with `Error("Invalid settlement network")` instead of a
+`TypeError` from `trim()`, and a boxed `String` is not stored as the binding.
+Omitting `network` still binds on the first accepted receipt. `null` or
 missing `txHash` keeps the existing "Missing transaction hash" message.
 `getByTxHash()` and `getByPayer()` return no match for non-string lookups, and
 `query()` rejects a non-string `payer` filter (other than `null`) instead of

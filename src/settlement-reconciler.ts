@@ -54,7 +54,12 @@ export class SettlementReconciler {
   constructor(maxCapacity: number = 5_000, network?: string) {
     if (!Number.isSafeInteger(maxCapacity) || maxCapacity < 1)
       throw new Error("Invalid receipt capacity");
-    if (network !== undefined && (!network || network.trim() !== network))
+    // 与 record() 一致：显式 network 必须是非空、无首尾空白的原始字符串。
+    // 非字符串会在 trim() 抛 TypeError；可调用 trim 的对象则可能被存成绑定。
+    if (
+      network !== undefined &&
+      (typeof network !== "string" || !network || network.trim() !== network)
+    )
       throw new Error("Invalid settlement network");
     this.maxCapacity = maxCapacity;
     this.network = network;
