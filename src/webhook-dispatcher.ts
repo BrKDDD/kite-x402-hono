@@ -18,6 +18,16 @@ export interface WebhookEndpointConfig {
   timeoutMs?: number;
 }
 
+function dispatchErrorMessage(error: unknown): string {
+  try {
+    const message = error instanceof Error ? error.message : undefined;
+    if (typeof message === "string" && message) return message;
+  } catch {
+    // A proxy can throw during instanceof, and a lazy message can throw on read.
+  }
+  return "Failed to dispatch webhook";
+}
+
 export class WebhookDispatcher {
   public static signPayload(payload: string, secret: string): string {
     return createHmac("sha256", secret).update(payload).digest("hex");
@@ -89,13 +99,7 @@ export class WebhookDispatcher {
         status: resp.status,
       };
     } catch (err) {
-      return {
-        success: false,
-        error:
-          err instanceof Error && typeof err.message === "string" && err.message
-            ? err.message
-            : "Failed to dispatch webhook",
-      };
+      return { success: false, error: dispatchErrorMessage(err) };
     } finally {
       if (timeout !== undefined) clearTimeout(timeout);
     }

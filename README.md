@@ -441,6 +441,10 @@ must still authenticate the body before using its fields; notification failure
 does not prove settlement failure or authorize another payment. This utility does
 not add retries or install webhooks on the default proxy.
 
+When preparation or delivery throws, `WebhookDispatcher.dispatch()` reads an
+`Error` message once. If the thrown value cannot be inspected or has no usable
+message, the result is `{ success: false, error: "Failed to dispatch webhook" }`.
+
 ### Optional tiered-fee volume retention
 
 `TieredFeeScheduler` keeps client volumes in monotonic update order. A successful
