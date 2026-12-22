@@ -37,3 +37,38 @@ for (const [name, chainId, atomic, otherAtomic] of [
     }
   });
 }
+
+// Equal atomic amounts alone cannot identify the intended network.
+// Mainnet 1,000,000 USD and testnet 0.000001 USD both encode 10^12 units.
+test("equal atomic quotes from opposite Kite networks remain distinguishable on GET and POST", async () => {
+  const gateways = [
+    { network: "mainnet", price: "1000000", other: "testnet" },
+    { network: "testnet", price: "0.000001", other: "mainnet" },
+  ];
+  for (const { network, price, other } of gateways) {
+    const { app, events } = harness({
+      env: { KITE_NETWORK: network, PRICE_USD: price },
+    });
+    for (const method of ["GET", "POST"] as const) {
+      const inspect = (expectedNetwork: string) =>
+        checkPaymentChallenge(
+          {
+            url: "https://gateway.example/v1/echo",
+            method,
+            ...(method === "POST" ? { jsonBody: '{"message":"Kite"}' } : {}),
+            expectedAmount: "1000000000000",
+            expectedNetwork,
+            expectedPayTo: PAY_TO,
+          },
+          async (url, init) => app.fetch(new Request(url, init)),
+        );
+      expect(await inspect(network)).toMatchObject({ ok: true, status: 402 });
+      expect(await inspect(other)).toMatchObject({
+        ok: false,
+        status: 402,
+        code: "network_mismatch",
+      });
+    }
+    expect(events).toEqual([]);
+  }
+});
