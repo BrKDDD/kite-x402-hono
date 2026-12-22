@@ -42,10 +42,10 @@ test.each([
   ["network", ""],
 ])("rejects empty %s without evicting a live receipt", (field, value) => {
   const store = seededStore();
-  expectRejectedSaveKeepsLiveReceipt(
-    store,
-    { ...receipt({ txHash: NEW_TX_HASH }), [field]: value },
-  );
+  expectRejectedSaveKeepsLiveReceipt(store, {
+    ...receipt({ txHash: NEW_TX_HASH }),
+    [field]: value,
+  });
 });
 
 test.each([

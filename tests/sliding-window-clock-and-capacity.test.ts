@@ -209,4 +209,40 @@ test("rejected checks stay flat as the live key set grows", () => {
     return ((performance.now() - start) * 1000) / 1000;
   };
   const small = measure(100);
-  const large = measur
+  const large = measure(10_000);
+  expect(large).toBeLessThan(Math.max(small * 5, 20));
+});
+
+test("resetSeconds is based on the true oldest live timestamp after rollback", () => {
+  const original = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  try {
+    const limiter = new SlidingWindowLimiter(10_000, 1);
+    now = 1_000_000;
+    limiter.check("k"); // full
+    now = 990_000; // rollback — clamped to the recorded 1_000_000
+    limiter.check("k"); // still full
+    now = 995_000;
+    const denied: RateLimitResult = limiter.check("k");
+    expect(denied.allowed).toBe(false);
+    // Oldest live is 1_000_000; window ends at 1_010_000, 15s from now.
+    expect(denied.resetSeconds).toBe(15);
+  } finally {
+    Date.now = original;
+  }
+});
+
+test("constructor validates every limit", () => {
+  expect(() => new SlidingWindowLimiter(0)).toThrow("Invalid window limits");
+  expect(() => new SlidingWindowLimiter(1, 0)).toThrow("Invalid window limits");
+  expect(() => new SlidingWindowLimiter(1, 1, 1.5)).toThrow(
+    "Invalid window limits",
+  );
+  expect(() => new SlidingWindowLimiter(1, 1, -1)).toThrow(
+    "Invalid window limits",
+  );
+  expect(() => new SlidingWindowLimiter(Number.MAX_SAFE_INTEGER + 1)).toThrow(
+    "Invalid window limits",
+  );
+});
