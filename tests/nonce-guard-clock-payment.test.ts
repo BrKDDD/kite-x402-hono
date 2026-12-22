@@ -35,6 +35,22 @@ test("clock rollback before settlement does not reopen a consumed payment", asyn
       },
       events: ["verify", "upstream", "settle"],
     });
+
+    // 时钟越过 consumed TTL 后，已消费的 nonce 仍应拒绝重放。
+    now = 2000;
+    const expiredReplay = await app.request("/v1/echo", { headers });
+    expect({
+      status: expiredReplay.status,
+      body: await expiredReplay.json(),
+      events,
+    }).toEqual({
+      status: 402,
+      body: {
+        error: "payment_nonce_replay_detected",
+        message: "Payment nonce already consumed or currently in-flight",
+      },
+      events: ["verify", "upstream", "settle"],
+    });
   } finally {
     Date.now = originalNow;
   }
