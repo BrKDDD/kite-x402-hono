@@ -125,3 +125,62 @@ export class PrometheusMetricsExporter {
     this.latencyObservations = 0;
   }
 }
+
+/**
+ * Self-checking edge-case assertions for the exporter. Keeps the invariants
+ * covered without altering runtime behavior.
+ */
+export function assertPrometheusMetricsEdgeCases(): void {
+  const exporter = new PrometheusMetricsExporter();
+
+  // Invalid verification results must not mutate counters.
+  let threw = false;
+  try {
+    exporter.incPaymentVerified("true" as unknown as boolean);
+  } catch (error) {
+    threw = error instanceof TypeError;
+  }
+  if (!threw) throw new Error("Expected non-boolean verification to throw");
+  if (exporter.getSnapshot().paymentsVerifiedTotal !== 0)
+    throw new Error("Invalid verification must not increment counters");
+
+  // Negative and non-bigint settled volume must be rejected.
+  threw = false;
+  try {
+    exporter.incPaymentSettled(-1n, true);
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error("Expected negative settled volume to throw");
+
+  threw = false;
+  try {
+    exporter.incPaymentSettled(1 as unknown as bigint, true);
+  } catch (error) {
+    threw = error instanceof TypeError;
+  }
+  if (!threw) throw new Error("Expected non-bigint settled volume to throw");
+
+  // Successful settlement accumulates volume; failed settlement only counts failures.
+  exporter.incPaymentSettled(250n, true);
+  exporter.incPaymentSettled(100n, false);
+  const snapshot = exporter.getSnapshot();
+  if (snapshot.paymentsSettledTotal !== 1 || snapshot.settledVolumeAtomic !== 250n)
+    throw new Error("Successful settlement must accumulate volume");
+  if (snapshot.settleFailuresTotal !== 1)
+    throw new Error("Failed settlement must increment failure counter");
+
+  // Invalid latency values must be rejected.
+  threw = false;
+  try {
+    exporter.observeLatency(Number.NaN);
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error("Expected NaN latency to throw");
+
+  exporter.reset();
+  const cleared = exporter.getSnapshot();
+  if (cleared.paymentsSettledTotal !== 0 || cleared.settledVolumeAtomic !== 0n)
+    throw new Error("reset() must clear all counters");
+}
