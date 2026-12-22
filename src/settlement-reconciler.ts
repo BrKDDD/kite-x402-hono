@@ -66,7 +66,12 @@ export class SettlementReconciler {
   }
 
   record(receipt: SettlementReceipt): void {
+    // null 或原始值会在读取 receipt.txHash 时抛出 TypeError（或得到 undefined），
+    // 先以校验错误拒绝。函数没有回执字段，同样视为非法回执。
+    if (receipt === null || typeof receipt !== "object")
+      throw new Error("Invalid settlement receipt");
     // Snapshot once so stateful getters cannot change network or amount after validation.
+    const errorReason: unknown = receipt.errorReason;
     const snapshot: SettlementReceipt = {
       txHash: receipt.txHash,
       payer: receipt.payer,
@@ -75,10 +80,14 @@ export class SettlementReconciler {
       network: receipt.network,
       timestamp: receipt.timestamp,
       success: receipt.success,
-      ...(receipt.errorReason === undefined
+      ...(errorReason === undefined
         ? {}
-        : { errorReason: receipt.errorReason }),
+        : { errorReason: errorReason as string }),
     };
+
+    // errorReason 可选，但一旦提供就必须是原始字符串，避免包装 String 或对象被存入回执。
+    if (errorReason !== undefined && typeof errorReason !== "string")
+      throw new Error("Invalid settlement error reason");
 
     // 成功标志必须明确为布尔值，避免真假值统计与严格布尔查询产生不同分类。
     if (typeof snapshot.success !== "boolean")
@@ -166,6 +175,10 @@ export class SettlementReconciler {
   }
 
   query(filter: SettlementQuery = {}): StoredSettlementReceipt[] {
+    // 显式 undefined 会落到默认参数 {}；null 读取字段时抛 TypeError，
+    // 原始值则读不到过滤字段而静默返回全部回执，因此一律拒绝非对象过滤条件。
+    if (filter === null || typeof filter !== "object")
+      throw new Error("Invalid settlement query");
     // Snapshot each filter field once so validation and execution observe the
     // same caller-supplied value even when it is backed by a stateful getter.
     let matches: StoredSettlementReceipt[];
@@ -180,7 +193,11 @@ export class SettlementReconciler {
       matches = Array.from(this.receiptsByTx.values());
     }
 
-    const success = filter.success;
+    const success: unknown = filter.success;
+    // 非布尔值（如 "true"、1、null、包装 Boolean）永远不会与 r.success 严格相等，
+    // 静默返回 [] 会掩盖调用方错误。
+    if (success !== undefined && typeof success !== "boolean")
+      throw new Error("Invalid query success filter");
     if (success !== undefined) {
       matches = matches.filter((r) => r.success === success);
     }

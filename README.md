@@ -507,6 +507,15 @@ missing `txHash` keeps the existing "Missing transaction hash" message.
 `query()` rejects a non-string `payer` filter (other than `null`) instead of
 silently returning every retained receipt.
 
+`SettlementReconciler.record()` rejects a `null` or non-object receipt with
+`Error("Invalid settlement receipt")` instead of a `TypeError`, and a provided
+`errorReason` that is not a primitive string with
+`Error("Invalid settlement error reason")`, reading that field once. `query()`
+rejects a `null` or non-object filter with `Error("Invalid settlement query")`,
+and a provided `success` filter that is not a boolean (such as `"true"`, `1`,
+`null` or a boxed `Boolean`) with `Error("Invalid query success filter")`
+instead of silently returning no receipts.
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
 
 ### Optional receipt archive amount bounds

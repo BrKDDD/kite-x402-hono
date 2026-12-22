@@ -187,3 +187,224 @@ describe("SettlementReconciler constructor network", () => {
     expect(store.size()).toBe(1);
   });
 });
+
+function capture(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+describe("SettlementReconciler.record receipt shape", () => {
+  const invalidReceipts: [string, unknown][] = [
+    ["null", null],
+    ["a number", 5],
+    ["a string", "0x1111"],
+    ["a boolean", true],
+    ["a bigint", 1n],
+    ["a symbol", Symbol("receipt")],
+    ["a function", () => receipt("0x3333")],
+  ];
+
+  for (const [label, value] of invalidReceipts) {
+    test("rejects " + label + " with Invalid settlement receipt", () => {
+      const store = new SettlementReconciler(2, "eip155:2368");
+      store.record(receipt("0x1111"));
+      store.record(receipt("0x2222", { payer: "0xCCCC", success: false }));
+      const before = store.getSummary();
+      const caught = capture(() =>
+        store.record(value as unknown as SettlementReceipt),
+      );
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(TypeError);
+      expect((caught as Error).message).toBe("Invalid settlement receipt");
+      // State, summary and FIFO order are untouched, so nothing was evicted.
+      expect(store.size()).toBe(2);
+      expect(store.getSummary()).toEqual(before);
+      expect(store.query().map((r) => r.txHash)).toEqual(["0x1111", "0x2222"]);
+      store.record(receipt("0x3333"));
+      expect(store.query().map((r) => r.txHash)).toEqual(["0x2222", "0x3333"]);
+    });
+  }
+
+  test("a null receipt does not bind the network of an empty reconciler", () => {
+    const store = new SettlementReconciler();
+    expect(() => store.record(null as unknown as SettlementReceipt)).toThrow(
+      "Invalid settlement receipt",
+    );
+    store.record(receipt("0x1111", { network: "eip155:2366" }));
+    expect(store.size()).toBe(1);
+    expect(store.getByTxHash("0x1111")?.network).toBe("eip155:2366");
+  });
+});
+
+describe("SettlementReconciler.record errorReason types", () => {
+  const invalidReasons: [string, unknown][] = [
+    ["number", 5],
+    ["boolean", false],
+    ["null", null],
+    ["object", { reason: "x" }],
+    ["array", ["x"]],
+    ["symbol", Symbol("x")],
+    ["bigint", 1n],
+    ["boxed String", new String("insufficient_balance")],
+  ];
+
+  for (const [label, value] of invalidReasons) {
+    test("rejects " + label + " errorReason with a validation error", () => {
+      const store = new SettlementReconciler(2, "eip155:2368");
+      store.record(receipt("0x1111"));
+      store.record(receipt("0x2222", { success: false, errorReason: "old" }));
+      const before = store.getSummary();
+      const caught = capture(() =>
+        store.record(receipt("0x3333", { success: false, errorReason: value })),
+      );
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(TypeError);
+      expect((caught as Error).message).toBe("Invalid settlement error reason");
+      expect(store.size()).toBe(2);
+      expect(store.getSummary()).toEqual(before);
+      expect(store.getByTxHash("0x3333")).toBeUndefined();
+      expect(store.query().map((r) => r.txHash)).toEqual(["0x1111", "0x2222"]);
+      expect(store.getByTxHash("0x2222")?.errorReason).toBe("old");
+    });
+  }
+
+  test("stores string errorReason values and omits undefined", () => {
+    const store = new SettlementReconciler(10, "eip155:2368");
+    store.record(receipt("0x1111", { success: false, errorReason: "timeout" }));
+    store.record(receipt("0x2222", { success: false, errorReason: "" }));
+    store.record(receipt("0x3333", { errorReason: undefined }));
+    expect(store.getByTxHash("0x1111")?.errorReason).toBe("timeout");
+    expect(store.getByTxHash("0x2222")?.errorReason).toBe("");
+    expect("errorReason" in store.getByTxHash("0x3333")!).toBe(false);
+  });
+
+  test("reads a stateful errorReason getter once", () => {
+    const store = new SettlementReconciler(10, "eip155:2368");
+    let reads = 0;
+    const stateful = receipt("0x4444", { success: false });
+    Object.defineProperty(stateful, "errorReason", {
+      enumerable: true,
+      get() {
+        reads++;
+        return reads === 1 ? "first" : 42;
+      },
+    });
+    store.record(stateful);
+    expect(reads).toBe(1);
+    expect(store.getByTxHash("0x4444")?.errorReason).toBe("first");
+  });
+
+  test("validates the first observed value of a stateful errorReason getter", () => {
+    const store = new SettlementReconciler(10, "eip155:2368");
+    let reads = 0;
+    const stateful = receipt("0x5555", { success: false });
+    Object.defineProperty(stateful, "errorReason", {
+      enumerable: true,
+      get() {
+        reads++;
+        return reads === 1 ? 42 : "later";
+      },
+    });
+    expect(() => store.record(stateful)).toThrow(
+      "Invalid settlement error reason",
+    );
+    expect(reads).toBe(1);
+    expect(store.size()).toBe(0);
+  });
+});
+
+describe("SettlementReconciler.query filter shape", () => {
+  const invalidFilters: [string, unknown][] = [
+    ["null", null],
+    ["a number", 1],
+    ["a string", "payer"],
+    ["a boolean", true],
+    ["a bigint", 1n],
+    ["a symbol", Symbol("filter")],
+  ];
+
+  for (const [label, value] of invalidFilters) {
+    test("rejects " + label + " with Invalid settlement query", () => {
+      const store = seeded();
+      const caught = capture(() => store.query(value as never));
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(TypeError);
+      expect((caught as Error).message).toBe("Invalid settlement query");
+      expect(store.size()).toBe(2);
+    });
+  }
+
+  test("still treats omitted or undefined filters as no filter", () => {
+    const store = seeded();
+    expect(store.query()).toHaveLength(2);
+    expect(store.query(undefined)).toHaveLength(2);
+    expect(store.query({})).toHaveLength(2);
+  });
+});
+
+describe("SettlementReconciler.query success filter types", () => {
+  const invalidSuccess: [string, unknown][] = [
+    ["string true", "true"],
+    ["string false", "false"],
+    ["number 1", 1],
+    ["number 0", 0],
+    ["null", null],
+    ["boxed Boolean true", new Boolean(true)],
+    ["boxed Boolean false", new Boolean(false)],
+    ["object", {}],
+    ["symbol", Symbol("success")],
+  ];
+
+  for (const [label, value] of invalidSuccess) {
+    test("rejects " + label + " with Invalid query success filter", () => {
+      const store = seeded();
+      store.record(receipt("0x3333", { success: false }));
+      const caught = capture(() => store.query({ success: value as boolean }));
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(TypeError);
+      expect((caught as Error).message).toBe("Invalid query success filter");
+    });
+  }
+
+  test("keeps boolean success filters and combines them with other fields", () => {
+    const store = seeded();
+    store.record(receipt("0x3333", { success: false }));
+    expect(store.query({ success: true }).map((r) => r.txHash)).toEqual([
+      "0x1111",
+      "0x2222",
+    ]);
+    expect(store.query({ success: false }).map((r) => r.txHash)).toEqual([
+      "0x3333",
+    ]);
+    expect(store.query({ success: undefined } as never)).toHaveLength(3);
+    expect(store.query({ success: true, payer: "0xCCCC" })).toHaveLength(1);
+    expect(store.query({ success: true, limit: 1 })).toHaveLength(1);
+  });
+
+  test("validates the single observed value of a stateful success getter", () => {
+    const store = seeded();
+    let reads = 0;
+    const filter = {
+      get success(): boolean {
+        reads++;
+        return (reads === 1 ? "true" : true) as unknown as boolean;
+      },
+    };
+    expect(() => store.query(filter)).toThrow("Invalid query success filter");
+    expect(reads).toBe(1);
+
+    let reads2 = 0;
+    const filter2 = {
+      get success(): boolean {
+        reads2++;
+        return reads2 === 1 ? true : ("false" as unknown as boolean);
+      },
+    };
+    expect(store.query(filter2)).toHaveLength(2);
+    expect(reads2).toBe(1);
+  });
+});
