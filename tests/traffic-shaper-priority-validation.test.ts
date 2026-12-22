@@ -14,6 +14,20 @@ test("rejects non-finite defaultPriority in constructor", () => {
   }
 });
 
+test("accepts finite boundary defaultPriority values", async () => {
+  for (const priority of [0, -1, Number.MIN_SAFE_INTEGER]) {
+    const shaper = new TrafficShaper({
+      maxConcurrency: 1,
+      maxQueueDepth: 2,
+      defaultPriority: priority,
+    });
+
+    await expect(shaper.schedule(async () => "ok")).resolves.toBe("ok");
+    expect(shaper.stats.active).toBe(0);
+    expect(shaper.stats.queued).toBe(0);
+  }
+});
+
 test("rejects non-finite per-call priorities without consuming capacity or breaking queue ordering", async () => {
   const shaper = new TrafficShaper({ maxConcurrency: 1, maxQueueDepth: 5 });
 
