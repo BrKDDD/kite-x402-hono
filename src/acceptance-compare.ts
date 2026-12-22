@@ -7,7 +7,7 @@ import {
 } from "./acceptance-comparison.js";
 
 const usage =
-  "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON [--json] [--fail-on-regression] [--require-current-pass]";
+  "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON [--json] [--fail-on-regression] [--require-current-pass] [--fail-on-removed]";
 
 async function readSummary(path: string, side: "Baseline" | "Current") {
   let text: string;
@@ -100,14 +100,20 @@ export function formatAcceptanceComparison(
 async function runCli(args: string[]): Promise<number> {
   if (args.length === 1 && args[0] === "--help") {
     console.log(
-      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.\n--fail-on-regression  Exit 2 if the overall result, a suite or a check changed from PASS to FAIL.\n--require-current-pass  Exit 2 if current.ok is false, including persistent failures.\nCompleted comparisons otherwise exit 0. Invalid arguments or inputs exit 1.`,
+      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.\n--fail-on-regression  Exit 2 if the overall result, a suite or a check changed from PASS to FAIL.\n--require-current-pass  Exit 2 if current.ok is false, including persistent failures.\n--fail-on-removed  Exit 2 if any baseline check is missing from the current summary.\nCompleted comparisons otherwise exit 0. Invalid arguments or inputs exit 1.`,
     );
     return 0;
   }
   const jsonOutput = args.includes("--json");
   const failOnRegression = args.includes("--fail-on-regression");
   const requireCurrentPass = args.includes("--require-current-pass");
-  const flags = ["--json", "--fail-on-regression", "--require-current-pass"];
+  const failOnRemoved = args.includes("--fail-on-removed");
+  const flags = [
+    "--json",
+    "--fail-on-regression",
+    "--require-current-pass",
+    "--fail-on-removed",
+  ];
   const paths = args.filter((argument) => !flags.includes(argument));
   const [baselinePath, currentPath] = paths;
   if (
@@ -142,6 +148,8 @@ async function runCli(args: string[]): Promise<number> {
           ),
     );
     if (requireCurrentPass && !current.ok) return 2;
+    if (failOnRemoved && checks.some((check) => check.change === "removed"))
+      return 2;
     if (
       failOnRegression &&
       (outcomes.overall.change === "regressed" ||

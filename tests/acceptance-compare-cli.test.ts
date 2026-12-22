@@ -372,6 +372,61 @@ test("compare help succeeds and an incomplete invocation fails", () => {
   expect(help.stdout).toContain("BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON");
   expect(help.stdout).toContain("--json");
   expect(help.stdout).toContain("--require-current-pass");
+  expect(help.stdout).toContain("--fail-on-removed");
   expect(help.stderr).toBe("");
   expect(runCompare(tmpdir(), "baseline.json").code).toBe(1);
+});
+
+test("compare CLI can require every baseline check even when both summaries pass", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-removed-"));
+  try {
+    const baseline = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: [
+        {
+          suite: "diagnostics",
+          name: "unpaid_challenge_matches",
+          ok: true,
+          reason: "passed",
+        },
+      ],
+    };
+    const current = {
+      ...baseline,
+      checks: baseline.checks.map((check) => ({ ...check, name: "new_check" })),
+    };
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(current));
+    const compare = (...flags: string[]) =>
+      runCompare(
+        directory,
+        "baseline.json",
+        "current.json",
+        "--json",
+        ...flags,
+      );
+
+    const ordinary = compare("--fail-on-regression", "--require-current-pass");
+    expect(ordinary.code).toBe(0);
+    const strict = compare("--fail-on-removed");
+    expect(strict.code).toBe(2);
+    expect(strict.stderr).toBe("");
+    expect(strict.stdout).toBe(ordinary.stdout);
+    expect(JSON.parse(strict.stdout).checks).toContainEqual({
+      suite: "diagnostics",
+      name: "unpaid_challenge_matches",
+      change: "removed",
+      before: { ok: true, reason: "passed" },
+      after: null,
+    });
+
+    current.checks.push(...baseline.checks);
+    writeFileSync(join(directory, "current.json"), JSON.stringify(current));
+    expect(compare("--fail-on-removed").code).toBe(0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
