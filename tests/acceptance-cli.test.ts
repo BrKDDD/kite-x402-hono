@@ -26,11 +26,18 @@ test.each([
     const help = runCli(entrypoint, "--help");
     expect(help.exitCode).toBe(0);
     expect(help.stdout.toString()).toStartWith(
-      `Usage: bun dist/${entrypoint}.js [--json | --help]\n`,
+      `Usage: bun dist/${entrypoint}.js [--json | --help${entrypoint === "acceptance-report" ? "" : " | -h"}]\n`,
     );
     expect(help.stdout.toString()).toContain(description);
     expect(help.stdout.toString()).toContain("--json  Print");
     expect(help.stderr.toString()).toBe("");
+
+    if (entrypoint !== "acceptance-report") {
+      const shortHelp = runCli(entrypoint, "-h");
+      expect(shortHelp.exitCode).toBe(0);
+      expect(shortHelp.stdout.toString()).toBe(help.stdout.toString());
+      expect(shortHelp.stderr.toString()).toBe("");
+    }
 
     const invalid = runCli(entrypoint, "--unknown");
     expect(invalid.exitCode).toBe(1);

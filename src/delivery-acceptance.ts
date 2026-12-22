@@ -327,11 +327,13 @@ export function formatDeliveryReport(report: DeliveryAcceptanceReport): string {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const usage = "Usage: bun dist/delivery-acceptance.js [--json | --help]";
-  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+  const usage = "Usage: bun dist/delivery-acceptance.js [--json | --help | -h]";
+  if (
+    args.some((arg) => arg !== "--json" && arg !== "--help" && arg !== "-h")
+  ) {
     console.error(usage);
     process.exitCode = 1;
-  } else if (args.includes("--help")) {
+  } else if (args.includes("--help") || args.includes("-h")) {
     console.log(
       `${usage}\nRun simulated payment delivery and retry checks.\n--json  Print the scenario results as JSON.`,
     );
