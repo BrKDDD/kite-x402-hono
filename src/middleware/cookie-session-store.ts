@@ -25,6 +25,10 @@ export class SignedCookieManager {
   private secret: string;
 
   constructor(secret: string) {
+    // HMAC keys are derived from UTF-8 bytes; reject ill-formed UTF-16 before
+    // distinct secrets can collapse to the same key (and non-string values).
+    if (typeof secret !== "string" || !isWellFormed(secret))
+      throw new Error("Session secret must be well-formed Unicode");
     if (Buffer.byteLength(secret) < 32)
       throw new Error("Session secret must be at least 32 bytes");
     this.secret = secret;
