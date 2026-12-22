@@ -177,6 +177,43 @@ test("discovery price preserves omitted USD and leading-zero atomic compatibilit
   expect(reports.map((report) => report.ok)).toEqual([true, true]);
 });
 
+test("discovery price rejects malformed atomic amounts without leaking remote content", async () => {
+  const invalid = [
+    "",
+    " ",
+    "garbage",
+    "-1",
+    "1.5",
+    "1e3",
+    "0x10",
+    "private-discovery-atomic",
+  ];
+  const reports = await Promise.all(
+    invalid.map((atomicAmount) =>
+      inspect("testnet", (body) => {
+        delete body.pricing.usd;
+        body.pricing.atomicAmount = atomicAmount;
+      }),
+    ),
+  );
+  expect(reports.map((report) => report.checks[2]?.code)).toEqual(
+    invalid.map(() => "invalid_response"),
+  );
+  expect(JSON.stringify(reports)).not.toContain("private-discovery-atomic");
+});
+
+test("discovery price accepts zero atomic amounts and trims surrounding whitespace", async () => {
+  const reports = await Promise.all(
+    networks.map((network) =>
+      inspect(network, (body) => {
+        delete body.pricing.usd;
+        body.pricing.atomicAmount = " 000 ";
+      }),
+    ),
+  );
+  expect(reports.map((report) => report.ok)).toEqual([true, true]);
+});
+
 test("discovery price keeps current gateway HTTP diagnostics unpaid and limited to public paths", async () => {
   const reports = await Promise.all(
     networks.map((network) => inspectHTTP(network, () => {})),
