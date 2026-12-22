@@ -110,7 +110,8 @@ Bun.serve({ port: config.port, fetch: app.fetch });
 `UPSTREAM_TIMEOUT_MS` 同样约束等待上游响应头：即使注入的 transport 忽略 abort signal，
 网关也会超时后返回 `504 {"error":"upstream_timeout_or_abort"}`。已中止的付费请求不会调用
 transport；网关返回后迟到的响应体会被尽力取消，迟到的拒绝会被观察并忽略。超时不代表
-上游没有产生副作用。
+上游没有产生副作用。若调用方在上游响应可用的同一 JavaScript turn 内中止，代理在转发
+无响应体的成功响应前仍会检查已观察到的中止并返回 `504`。
 
 | 网络   | CAIP-2        | 代币   | 精度 | EIP-712 域                         |
 | ------ | ------------- | ------ | ---- | ---------------------------------- |
