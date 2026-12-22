@@ -231,6 +231,18 @@ export async function runAcceptanceReport(): Promise<AcceptanceEvidence> {
   );
 }
 
+async function readSavedReport(path: string, suite: "Local" | "Delivery") {
+  try {
+    // Leave the BOM for parseArchivedJson to remove exactly once.
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    return parseArchivedJson(decoder.decode(await readFile(path)));
+  } catch {
+    throw new Error(
+      `${suite} acceptance report could not be read as UTF-8 JSON.`,
+    );
+  }
+}
+
 async function runCli(args: string[]): Promise<number> {
   const usage =
     "Usage: bun dist/acceptance-report.js [--json | --help]\n       bun dist/acceptance-report.js --from-reports LOCAL_JSON DELIVERY_JSON [--json]";
@@ -254,20 +266,15 @@ async function runCli(args: string[]): Promise<number> {
   let report: AcceptanceEvidence;
   if (fromReports) {
     try {
-      // Leave the BOM for parseArchivedJson to remove exactly once.
-      const decoder = new TextDecoder("utf-8", {
-        fatal: true,
-        ignoreBOM: true,
-      });
-      const [local, delivery] = await Promise.all(
-        options.slice(1).map(async (path) => {
-          const bytes = await readFile(path);
-          return parseArchivedJson(decoder.decode(bytes));
-        }),
-      );
+      const local = await readSavedReport(options[1]!, "Local");
+      const delivery = await readSavedReport(options[2]!, "Delivery");
       report = summarizeAcceptance(local, delivery);
-    } catch {
-      console.error("Could not read the saved acceptance reports as JSON.");
+    } catch (error) {
+      console.error(
+        error instanceof Error
+          ? error.message
+          : "Invalid saved acceptance report.",
+      );
       return 1;
     }
   } else {
