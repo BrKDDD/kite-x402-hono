@@ -32,6 +32,18 @@ jobs:
       - name: Run simulated delivery acceptance
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bun dist/delivery-acceptance.js --json > reports/delivery-acceptance.json
+      - name: Archive comparison baseline from saved suites
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          # A failed assertion still produces useful JSON. Unreadable inputs do not.
+          status=0
+          summary=$(bun dist/acceptance-report.js --from-reports reports/local-acceptance.json reports/delivery-acceptance.json --json) || status=$?
+          if [ -n "$summary" ]; then
+            printf '%s\n' "$summary" > reports/acceptance-summary.json
+          else
+            exit 1
+          fi
+          exit "$status"
       - name: Create shareable acceptance summary
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bun dist/acceptance-report.js --from-reports reports/local-acceptance.json reports/delivery-acceptance.json > reports/acceptance-summary.md
@@ -46,8 +58,7 @@ jobs:
           npm init -y
           npm install "$PACKAGE"
           bun node_modules/kite-x402-hono/dist/acceptance-report.js --json > installed.json
-          bun "$GITHUB_WORKSPACE/dist/acceptance-report.js" --from-reports "$GITHUB_WORKSPACE/reports/local-acceptance.json" "$GITHUB_WORKSPACE/reports/delivery-acceptance.json" --json > baseline.json
-          node "$GITHUB_WORKSPACE/.github/scripts/check-packed-comparison.mjs" baseline.json installed.json
+          node "$GITHUB_WORKSPACE/.github/scripts/check-packed-comparison.mjs" "$GITHUB_WORKSPACE/reports/acceptance-summary.json" installed.json
           bun node_modules/kite-x402-hono/dist/delivery-acceptance.js --json
           bun node_modules/kite-x402-hono/dist/local-acceptance.js --json
           ./node_modules/.bin/kite-x402-hono --help
