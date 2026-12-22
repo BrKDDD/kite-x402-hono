@@ -50,6 +50,10 @@ without changing an earlier successful row.
 
 ## Compare archived runs / 比较归档结果
 
+Download the `test-and-package-evidence` artifact from each CI run. Save the two copies of `reports/acceptance-summary.json` as `baseline.json` and `current.json`. This is the same summary used to check the installed package. A failed assertion can still produce a summary. If either suite report was unreadable, inspect the CI logs.
+
+从两次 CI 运行分别下载 `test-and-package-evidence`，将其中的 `reports/acceptance-summary.json` 分别另存为 `baseline.json` 和 `current.json`。安装包验收也使用这份摘要。断言失败时仍可生成摘要。若套件报告无法读取，请查看 CI 日志。
+
 From the repository root with dependencies installed, capture a baseline before editing, then rebuild and capture the current run. Skip this step if you have two schema 2 summaries.
 在已安装依赖的仓库根目录，改动前保存基准，改动后重新构建并保存当前结果。已有两份 schema 2 摘要时可直接比较。
 
