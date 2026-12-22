@@ -27,6 +27,16 @@ const names = {
   ],
   retries: ["cached_success", "upstream_recovery", "refused_nonce"],
 } as const;
+const expectedDeliveryEvents = new Map<string, readonly string[]>([
+  ["unpaid", []],
+  ["invalid_payment", ["verify"]],
+  ["success", ["verify", "upstream", "settle"]],
+  ["upstream_failure", ["verify", "upstream"]],
+  ["settlement_refused", ["verify", "upstream", "settle"]],
+  ["cached_success", ["verify", "upstream", "settle"]],
+  ["upstream_recovery", ["verify", "upstream", "verify", "upstream", "settle"]],
+  ["refused_nonce", ["verify", "upstream", "settle"]],
+]);
 const checkReasons = [
   "passed",
   "missing",
@@ -49,6 +59,17 @@ export interface AcceptanceEvidence {
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+function matchesDeliveryEvents(name: string, events: unknown): boolean {
+  // Older saved assertions may omit the trace.
+  const expected = expectedDeliveryEvents.get(name);
+  if (events === undefined || expected === undefined) return true;
+  return (
+    Array.isArray(events) &&
+    events.length === expected.length &&
+    expected.every((event, index) => events[index] === event)
+  );
+}
 
 function parseArchivedJson(text: string): unknown {
   return JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -130,13 +151,16 @@ export function summarizeAcceptance(
       const matching = Array.isArray(input)
         ? input.filter((item) => object(item) && item.name === name)
         : [];
-      const result = matching.length === 1 ? matching[0].ok : undefined;
+      const assertion = matching.length === 1 ? matching[0] : undefined;
+      const result = assertion?.ok;
+      const invalidTrace =
+        result === true && !matchesDeliveryEvents(name, assertion?.events);
       const reason: AcceptanceCheckReason =
         matching.length === 0
           ? "missing"
           : matching.length > 1
             ? "duplicate"
-            : typeof result !== "boolean"
+            : typeof result !== "boolean" || invalidTrace
               ? "invalid_result"
               : result
                 ? "passed"
