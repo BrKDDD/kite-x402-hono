@@ -447,6 +447,13 @@ When preparation or delivery throws, `WebhookDispatcher.dispatch()` reads an
 `Error` message once. If the thrown value cannot be inspected or has no usable
 message, the result is `{ success: false, error: "Failed to dispatch webhook" }`.
 
+The optional `shouldCompress(contentLength, mimeType)` helper only accepts a
+finite numeric length of at least 1024 bytes and a string media type. Non-finite
+or non-numeric lengths such as `NaN`, `Infinity`, `undefined`, numeric strings
+and non-string MIME values return `false` instead of admitting the response or
+throwing; valid threshold and media-type matching remain unchanged. It is a
+predicate only and does not enable compression in the default proxy.
+
 ### Optional tiered-fee volume retention
 
 `TieredFeeScheduler` keeps client volumes in monotonic update order. A successful

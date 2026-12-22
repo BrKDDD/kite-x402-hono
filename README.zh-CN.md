@@ -276,6 +276,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 可选的 `EdgeRateThrottler.isAllowed()` 只接受非空原始字符串客户端标识；非字符串、null、undefined 和空字符串会在读取时钟或访问后端前被拒绝，避免不同值经字符串拼接共用同一个后端计数键。
 
+可选的 `shouldCompress(contentLength, mimeType)` 只接受不小于 1024 字节的有限数值长度和字符串媒体类型。`NaN`、`Infinity`、`undefined`、数字字符串及非字符串 MIME 值等非有限或非数值输入返回 `false`，不会错误允许压缩或抛出异常；合法阈值与媒体类型匹配保持不变。该函数只是判断辅助函数，不会在默认代理中启用压缩。
+
 ### 可选的结构化错误处理器
 
 通过 `app.onError(structuredErrorLogger({ sink: console.error }))` 显式注册；不要使用 `app.use`，因为 Hono 会先处理路由异常。该工具从包根目录导出，注册会替换原有异常处理器，所有捕获异常统一返回 500（包括抛出的 HTTP 异常）；业务响应应正常返回，或另行组合异常策略。默认 `createApp()` 行为保持不变。
