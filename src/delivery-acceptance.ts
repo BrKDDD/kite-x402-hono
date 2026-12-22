@@ -49,6 +49,19 @@ function hasNoStore(value: string | null): boolean {
   );
 }
 
+function matchesSimulatedSettlement(receipt: string | null): boolean {
+  if (!receipt) return false;
+  try {
+    const settlement = JSON.parse(Buffer.from(receipt, "base64").toString());
+    return (
+      settlement?.success === true &&
+      settlement.transaction === "simulation-not-a-chain-transaction"
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Local synthetic fixtures only. No cryptographic verification or chain calls. */
 export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport> {
   const retries: DeliveryAcceptanceReport["retries"] = [];
@@ -185,15 +198,11 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
           JSON.stringify(events) === JSON.stringify(expectedEvents);
         if (name === "success") {
           const receipt = response.headers.get("payment-response");
-          const settlement = receipt
-            ? JSON.parse(Buffer.from(receipt, "base64").toString())
-            : null;
           ok &&=
             body ===
               JSON.stringify({ result: "synthetic-protected-content" }) &&
             !response.headers.has("idempotent-replayed") &&
-            settlement?.success === true &&
-            settlement.transaction === "simulation-not-a-chain-transaction" &&
+            matchesSimulatedSettlement(receipt) &&
             hasNoStore(response.headers.get("cache-control"));
         } else {
           ok &&= !body.includes("synthetic-protected-content");
@@ -238,6 +247,7 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
 
             const recoveredUpstream =
               delivered &&
+              matchesSimulatedSettlement(receipt) &&
               !retry.headers.has("idempotent-replayed") &&
               JSON.stringify(events) ===
                 JSON.stringify([...before, "verify", "upstream", "settle"]);
