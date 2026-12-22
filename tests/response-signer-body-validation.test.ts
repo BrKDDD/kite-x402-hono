@@ -16,6 +16,7 @@ test.each([
   ["number", 123],
   ["boolean", true],
   ["bigint", 123n],
+  ["symbol", Symbol("body")],
   ["plain object", { body }],
   ["array", [body]],
   ["boxed string", new String(body)],
