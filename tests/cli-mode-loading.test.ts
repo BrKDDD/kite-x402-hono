@@ -73,13 +73,16 @@ async function run(args: string[], cli = join(fixture, "cli.ts")) {
   }
 }
 
-async function runHelp(env: Record<string, string>): Promise<{
+async function runHelp(
+  env: Record<string, string>,
+  flag: "-h" | "--help" = "--help",
+): Promise<{
   stdout: string;
   stderr: string;
   code: number;
 }> {
   const child = Bun.spawn(
-    [process.execPath, "--no-env-file", join(fixture, "cli.ts"), "--help"],
+    [process.execPath, "--no-env-file", join(fixture, "cli.ts"), flag],
     {
       cwd: fixture,
       env,
@@ -155,6 +158,13 @@ test("help does not load the server module and lists config names by group", asy
     requiredKeys.length + optionalKeys.length,
   );
 }, 15000);
+
+test("the short help flag follows the same offline path as long help", async () => {
+  const long = await runHelp({});
+  const short = await runHelp({}, "-h");
+  expect(long.code).toBe(0);
+  expect(short).toEqual(long);
+});
 
 test("help ignores merchant configuration and never echoes synthetic secrets", async () => {
   const empty = await runHelp({});
