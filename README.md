@@ -205,7 +205,10 @@ backward wall-clock correction before settlement cannot start consumed retention
 before a time the guard already observed, or revive an observed expired state.
 `clear()` removes records while retaining this clock baseline. Exact-deadline
 expiry, owner isolation, and finite fractional/negative test clocks remain
-supported. This is conservative wall-clock handling, not a trusted elapsed-time
+supported. Observations outside the safe numeric range (or whose deadline
+addition would lose integer precision) are rejected before guard state changes,
+so a huge finite clock cannot collapse a consumed deadline onto its own timestamp.
+This is conservative wall-clock handling, not a trusted elapsed-time
 source: forward jumps can still expire retention, and the guard neither replaces
 on-chain nonce checks nor guarantees exactly-once upstream execution.
 
