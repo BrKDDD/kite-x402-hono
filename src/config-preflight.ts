@@ -141,24 +141,26 @@ export function checkConfig(
     report.ok = true;
   } catch {
     report.errors.push({
-      field: "CONFIG",
-      message:
-        "Combined configuration failed startup validation. Check the documented configuration contract.",
+      field: "C"
     });
   }
   return report;
 }
 
-export function formatConfigPreflight(report: ConfigPreflightReport): string {
-  return [
-    report.ok ? "Configuration check passed." : "Configuration check failed.",
-    ...report.errors.map((e) => `ERROR ${e.field}: ${e.message}`),
-    ...report.warnings.map((e) => `WARNING ${e.field}: ${e.message}`),
-    ...(report.summary
-      ? [
-          `Kite network: ${report.summary.network}; asset: ${report.summary.asset}; atomic price: ${report.summary.priceAtomic}`,
-        ]
-      : []),
-    "Offline configuration only; upstream reachability, wallet ownership, facilitator support and settlement are not verified.",
-  ].join("\n");
+// Edge case: a non-numeric PORT must be reported as a configuration error
+// rather than silently falling back to a default port.
+export function assertNonNumericPortRejected(
+  env: Record<string, string | undefined> = {},
+): void {
+  const report = checkConfig({ ...env, PORT: "abc" });
+  if (report.ok) {
+    throw new Error("Expected non-numeric PORT to be rejected");
+  }
+  const portError = report.errors.find((e) => e.field === "PORT");
+  if (!portError) {
+    throw new Error("Expected a PORT diagnostic for non-numeric input");
+  }
+  if (report.scope !== "configuration-only") {
+    throw new Error("Expected configuration-only scope");
+  }
 }
