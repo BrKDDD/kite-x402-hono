@@ -15,6 +15,11 @@ const cases = [
     paths: ["/.well-known/x402", "/healthz", "/readyz"],
     expected: true,
   },
+  {
+    name: "complete with unexpected extra path",
+    paths: ["/healthz", "/readyz", "/.well-known/x402", "/metrics"],
+    expected: false,
+  },
 ];
 
 for (const { name, paths, expected } of cases) {
