@@ -4,6 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+function malformedUtf8Report(): Buffer {
+  return Buffer.concat([
+    Buffer.from('{"note":"'),
+    Buffer.from([0xff]),
+    Buffer.from('"}'),
+  ]);
+}
+
 test("saved acceptance reports reject malformed UTF-8 before producing a summary", async () => {
   const directory = await mkdtemp(join(tmpdir(), "kite-acceptance-utf8-"));
   try {
@@ -13,14 +21,7 @@ test("saved acceptance reports reject malformed UTF-8 before producing a summary
       new URL("../src/acceptance-report.ts", import.meta.url),
     );
     await writeFile(deliveryPath, "{}");
-    await writeFile(
-      localPath,
-      Buffer.concat([
-        Buffer.from('{"note":"'),
-        Buffer.from([0xff]),
-        Buffer.from('"}'),
-      ]),
-    );
+    await writeFile(localPath, malformedUtf8Report());
 
     const child = Bun.spawnSync(
       [
