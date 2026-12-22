@@ -72,6 +72,11 @@ test("two example servers can run on independently assigned loopback ports", asy
     expect(new Set(urls.map((url) => url.port)).size).toBe(2);
     for (const url of urls) {
       expect(url.hostname).toBe("127.0.0.1");
+      const health = await fetch(new URL("/healthz", url), {
+        signal: AbortSignal.timeout(1000),
+      });
+      expect(health.status).toBe(200);
+      expect(await health.json()).toEqual({ ok: true });
       const response = await fetch(new URL("/echo?message=hello", url), {
         signal: AbortSignal.timeout(1000),
       });

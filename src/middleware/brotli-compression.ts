@@ -4,7 +4,8 @@ export function shouldCompress(
   contentLength: number,
   mimeType = "application/json",
 ): boolean {
-  if (contentLength < 1024) return false;
+  if (!Number.isFinite(contentLength) || contentLength < 1024) return false;
+  if (typeof mimeType !== "string") return false;
   const [value = ""] = mimeType.split(";", 1);
   const mediaType = value.trim().toLowerCase();
   return (

@@ -193,6 +193,81 @@ test("compare CLI human output summarizes unchanged checks without listing each 
   }
 });
 
+test("compare CLI escapes control characters only in human changed-check names", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-escaped-"));
+  try {
+    const names = [
+      "line\nfeed",
+      "carriage\rreturn",
+      "crlf\r\npair",
+      "line\u2028separator",
+      "paragraph\u2029separator",
+      "normal_name",
+    ];
+    const baseline = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: names.map((name) => ({
+        suite: "diagnostics",
+        name,
+        ok: true,
+        reason: "passed",
+      })),
+    };
+    const current = {
+      ...baseline,
+      ok: false,
+      suites: { diagnostics: false, delivery: true },
+      checks: baseline.checks.map((check) => ({
+        ...check,
+        ok: false,
+        reason: "assertion_failed",
+      })),
+    };
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(current));
+
+    const human = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--fail-on-regression",
+    );
+    expect(human.code).toBe(2);
+    expect(human.stdout).toContain("- diagnostics / line\\nfeed:");
+    expect(human.stdout).toContain("- diagnostics / carriage\\rreturn:");
+    expect(human.stdout).toContain("- diagnostics / crlf\\r\\npair:");
+    expect(human.stdout).toContain("- diagnostics / line\\u2028separator:");
+    expect(human.stdout).toContain(
+      "- diagnostics / paragraph\\u2029separator:",
+    );
+    expect(human.stdout).toContain("- diagnostics / normal_name:");
+    expect(
+      human.stdout.split("\n").filter((line) => line.includes("diagnostics /"))
+        .length,
+    ).toBe(6);
+    expect(human.stdout).not.toContain("line\nfeed");
+    expect(human.stdout).not.toContain("carriage\rreturn");
+
+    const json = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--json",
+    );
+    expect(json.code).toBe(0);
+    expect(
+      JSON.parse(json.stdout)
+        .checks.map((check: { name: string }) => check.name)
+        .sort(),
+    ).toEqual([...names].sort());
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("CI mode distinguishes regressions from recovery, existing failures and input errors", () => {
   const directory = mkdtempSync(join(tmpdir(), "kite-compare-ci-"));
   try {

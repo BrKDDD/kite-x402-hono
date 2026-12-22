@@ -22,6 +22,7 @@ if (!/^\d+$/.test(rawPort) || port > 65535) {
 }
 
 const app = new Hono();
+app.get("/healthz", (c) => c.json({ ok: true }));
 app.get("/echo", (c) =>
   c.json({
     message: c.req.query("message") ?? "Hello from Kite",

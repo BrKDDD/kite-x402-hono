@@ -28,10 +28,11 @@ const nonEmptyString = (value: unknown): string | undefined =>
 const readAuthorization = (
   value: unknown,
 ): Record<string, unknown> | undefined => {
-  if (!isRecord(value) || !isRecord(value.payload)) return undefined;
-  return isRecord(value.payload.authorization)
-    ? value.payload.authorization
-    : undefined;
+  if (!isRecord(value)) return undefined;
+  const payload = value.payload;
+  if (!isRecord(payload)) return undefined;
+  const authorization = payload.authorization;
+  return isRecord(authorization) ? authorization : undefined;
 };
 
 const isNullBodyResponse = (method: string, status: number): boolean =>
@@ -68,8 +69,9 @@ export function createPaymentProtection(
       const scope = storage.getStore();
       if (result.isValid && guard && scope) {
         const authorization = readAuthorization(payload);
+        const verifiedPayer = result.payer;
         const rawPayer =
-          result.payer !== undefined ? result.payer : authorization?.from;
+          verifiedPayer !== undefined ? verifiedPayer : authorization?.from;
         const payer = nonEmptyString(rawPayer);
         const nonce = nonEmptyString(authorization?.nonce);
         const reservation = payer && nonce ? guard.reserve(payer, nonce) : null;

@@ -258,11 +258,23 @@ export async function proxy(
         { status: 502 },
       );
     }
+    // The response race can resolve after a same-turn caller abort, and a
+    // bodyless response skips readLimited's abort check.
+    if (controller.signal.aborted) {
+      cancelResponseBody(upstream);
+      return Response.json(
+        { error: "upstream_timeout_or_abort" },
+        { status: 504 },
+      );
+    }
     const bytes = await readLimited(
       upstream.body,
       config.maxBodyBytes,
       controller.signal,
     );
+    // `await readLimited` yields even for a bodyless response; an abort observed
+    // before building the response must still win over a success status.
+    controller.signal.throwIfAborted();
     const responseHeaders = cleanHeaders(upstream.headers, config.authHeader);
     responseHeaders.delete("content-encoding");
     responseHeaders.set("cache-control", "no-store");

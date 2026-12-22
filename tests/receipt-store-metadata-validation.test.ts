@@ -2,10 +2,12 @@ import { expect, test } from "bun:test";
 import { ReceiptStore, type StoredReceipt } from "../src/receipt-store.js";
 
 const NOW = Date.now();
+const KEEP_TX_HASH = "0xkeep";
+const NEW_TX_HASH = "0xnew";
 
 function receipt(overrides: Partial<StoredReceipt> = {}): StoredReceipt {
   return {
-    txHash: "0xkeep",
+    txHash: KEEP_TX_HASH,
     requestId: "req-keep",
     payerAddress: "0xPayer",
     recipientAddress: "0xRecipient",
@@ -16,21 +18,34 @@ function receipt(overrides: Partial<StoredReceipt> = {}): StoredReceipt {
   };
 }
 
+function seededStore(): ReceiptStore {
+  const store = new ReceiptStore({ maxEntries: 1, retentionMs: 60_000 });
+  store.saveReceipt(receipt());
+  return store;
+}
+
+function expectRejectedSaveKeepsLiveReceipt(
+  store: ReceiptStore,
+  candidate: StoredReceipt,
+): void {
+  expect(() => store.saveReceipt(candidate)).toThrow(/Invalid receipt/);
+  expect(store.size()).toBe(1);
+  expect(store.getByTxHash(KEEP_TX_HASH)).toEqual(
+    receipt({ payerAddress: "0xpayer" }),
+  );
+  expect(store.getByTxHash(NEW_TX_HASH)).toBeUndefined();
+}
+
 test.each([
   ["requestId", ""],
   ["recipientAddress", ""],
   ["network", ""],
 ])("rejects empty %s without evicting a live receipt", (field, value) => {
-  const store = new ReceiptStore({ maxEntries: 1, retentionMs: 60_000 });
-  store.saveReceipt(receipt());
-  expect(() =>
-    store.saveReceipt({ ...receipt({ txHash: "0xnew" }), [field]: value }),
-  ).toThrow(/Invalid receipt/);
-  expect(store.size()).toBe(1);
-  expect(store.getByTxHash("0xkeep")).toEqual(
-    receipt({ payerAddress: "0xpayer" }),
-  );
-  expect(store.getByTxHash("0xnew")).toBeUndefined();
+  const store = seededStore();
+  expectRejectedSaveKeepsLiveReceipt(store, {
+    ...receipt({ txHash: NEW_TX_HASH }),
+    [field]: value,
+  });
 });
 
 test.each([
@@ -46,18 +61,11 @@ test.each([
 ])(
   "rejects non-string %s metadata before changing archive state",
   (field, value) => {
-    const store = new ReceiptStore({ maxEntries: 1, retentionMs: 60_000 });
-    store.saveReceipt(receipt());
-    expect(() =>
-      store.saveReceipt({
-        ...receipt({ txHash: "0xnew", payerAddress: "0xOther" }),
-        [field]: value,
-      }),
-    ).toThrow(/Invalid receipt/);
-    expect(store.size()).toBe(1);
-    expect(store.getByTxHash("0xkeep")).toEqual(
-      receipt({ payerAddress: "0xpayer" }),
-    );
+    const store = seededStore();
+    expectRejectedSaveKeepsLiveReceipt(store, {
+      ...receipt({ txHash: NEW_TX_HASH, payerAddress: "0xOther" }),
+      [field]: value,
+    });
     expect(store.getPayerVolume("0xother")).toBe(0n);
   },
 );
