@@ -57,8 +57,17 @@ jobs:
           cd "$RUNNER_TEMP/package-smoke"
           npm init -y
           npm install "$PACKAGE"
-          bun node_modules/kite-x402-hono/dist/acceptance-report.js --json > installed.json
-          node "$GITHUB_WORKSPACE/.github/scripts/check-packed-comparison.mjs" "$GITHUB_WORKSPACE/reports/acceptance-summary.json" installed.json
+          installed_report="$GITHUB_WORKSPACE/reports/installed-acceptance-summary.json"
+          status=0
+          summary=$(bun node_modules/kite-x402-hono/dist/acceptance-report.js --json) || status=$?
+          if [ -z "$summary" ]; then
+            exit 1
+          fi
+          printf '%s\n' "$summary" > "$installed_report"
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          node "$GITHUB_WORKSPACE/.github/scripts/check-packed-comparison.mjs" "$GITHUB_WORKSPACE/reports/acceptance-summary.json" "$installed_report"
           bun node_modules/kite-x402-hono/dist/delivery-acceptance.js --json
           bun node_modules/kite-x402-hono/dist/local-acceptance.js --json
           ./node_modules/.bin/kite-x402-hono --help
