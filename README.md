@@ -559,6 +559,8 @@ The check reuses `loadConfig`, aggregates errors across required and optional va
 
 Offline preflight warns when an unrecognized `MAINTENANCE_MODE` value leaves draining disabled. Use `true` or `1` to enable draining, or `false` or `0` to explicitly disable it.
 
+Preflight also warns if `UPSTREAM_AUTH_HEADER` names a custom header and `UPSTREAM_AUTH_VALUE` is blank or unset. The gateway strips the caller's value and supplies no replacement credential. This configuration still starts, but `--fail-on-warning` exits with code 2. The default `Authorization` header alone triggers no warning.
+
 If `LOG_FORMAT` or `LOG_ENABLED` is set to an unsupported value, preflight warns
 that startup will use JSON format or leave access logging enabled, respectively.
 These warnings do not stop startup. In preflight they affect the exit code only with `--fail-on-warning`.
