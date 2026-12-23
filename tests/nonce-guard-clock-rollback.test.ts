@@ -75,3 +75,15 @@ test("finite fractional and negative clocks preserve the exact deadline", () => 
   expect(guard.check("payer", "nonce", 8.49)).toBe("CONSUMED");
   expect(guard.check("payer", "nonce", 8.5)).toBe("AVAILABLE");
 });
+
+test("a stale owner release cannot rewind the observed clock", () => {
+  const guard = new PaymentNonceReplayGuard({ consumedTtlMs: 10 });
+  const old = guard.reserve("payer", "nonce", 100)!;
+  old.release();
+  const current = guard.reserve("payer", "nonce", 100)!;
+  current.release();
+  old.release();
+  guard.commit("payer", "nonce", 50);
+  expect(guard.check("payer", "nonce", 101)).toBe("CONSUMED");
+  expect(guard.check("payer", "nonce", 110)).toBe("AVAILABLE");
+});
