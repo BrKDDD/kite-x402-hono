@@ -73,6 +73,11 @@ jobs:
           ./node_modules/.bin/kite-x402-hono --help
           test "$(./node_modules/.bin/kite-x402-hono --version)" = "$PACKAGE_VERSION"
           bun -e 'import { loadConfig, createApp } from "kite-x402-hono"; const app = createApp(loadConfig({PAY_TO: "0x1234567890123456789012345678901234567890", UPSTREAM_URL: "http://127.0.0.1:8081"})); const r = await app.request("/healthz"); if (r.status !== 200) process.exit(1); console.log(await r.text());'
+      - name: Compare source and installed package acceptance
+        if: ${{ !cancelled() && hashFiles('reports/installed-acceptance-summary.json') != '' }}
+        run: |
+          comparison=$(bun dist/acceptance-compare.js reports/acceptance-summary.json reports/installed-acceptance-summary.json --json)
+          printf '%s\n' "$comparison" > reports/installed-acceptance-comparison.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
