@@ -1,12 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { ReadinessProbe } from "../src/readiness-probe.js";
 
+type SnapshotExpectation = {
+  status: string;
+  cached: boolean;
+  timestamp?: number;
+};
+
+function expectSnapshot(
+  snapshot: { status: string; cached: boolean; timestamp: number },
+  expected: SnapshotExpectation,
+): void {
+  expect(snapshot.status).toBe(expected.status);
+  expect(snapshot.cached).toBe(expected.cached);
+  if (expected.timestamp !== undefined) {
+    expect(snapshot.timestamp).toBe(expected.timestamp);
+  }
+}
+
 describe("readiness-probe", () => {
   test("returns UP when no targets configured", async () => {
     const probe = new ReadinessProbe();
     const snapshot = await probe.check();
-    expect(snapshot.status).toBe("UP");
-    expect(snapshot.cached).toBe(false);
+    expectSnapshot(snapshot, { status: "UP", cached: false });
   });
 
   test("probes targets and caches subsequent calls within TTL", async () => {
@@ -16,16 +32,19 @@ describe("readiness-probe", () => {
       probe.addTarget({ name: "mock-target", url: server.url.href });
 
       const snap1 = await probe.check();
-      expect(snap1.cached).toBe(false);
+      expectSnapshot(snap1, { status: "UP", cached: false });
       expect(snap1.targets["mock-target"]).toBeDefined();
 
       const snap2 = await probe.check();
-      expect(snap2.cached).toBe(true);
-      expect(snap2.timestamp).toBe(snap1.timestamp);
+      expectSnapshot(snap2, {
+        status: "UP",
+        cached: true,
+        timestamp: snap1.timestamp,
+      });
 
       // Force probe bypasses cache
       const snap3 = await probe.check(true);
-      expect(snap3.cached).toBe(false);
+      expectSnapshot(snap3, { status: "UP", cached: false });
     } finally {
       await server.stop(true);
     }
@@ -47,7 +66,7 @@ describe("readiness-probe", () => {
         name: "upstream",
         url: server.url.href,
       });
-      expect((await probe.check()).status).toBe("UP");
+      expectSnapshot(await probe.check(), { status: "UP", cached: false });
       status = 503;
       const [cached, forced, joined] = await Promise.all([
         probe.check(),
@@ -75,7 +94,7 @@ describe("readiness-probe", () => {
     });
 
     const snap = await probe.check();
-    expect(snap.status).toBe("DOWN");
+    expectSnapshot(snap, { status: "DOWN", cached: false });
     expect(snap.targets["dead-target"]?.healthy).toBe(false);
   });
 });
