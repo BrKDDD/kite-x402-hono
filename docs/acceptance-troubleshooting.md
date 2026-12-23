@@ -50,6 +50,10 @@ without changing an earlier successful row.
 
 ## Compare archived runs / 比较归档结果
 
+For a single CI run, open `reports/installed-acceptance-comparison.json` in the `test-and-package-evidence` artifact. The baseline is the source build and the current result comes from the installed tarball. Check `current.ok` and look for `regressed` in `checks`. The comparison runs even after a failed package assertion if both summaries are readable.
+
+排查同一次 CI 的打包差异时，打开 `test-and-package-evidence` 中的 `reports/installed-acceptance-comparison.json`。基准是源码构建结果，当前结果来自实际安装的压缩包。先看 `current.ok`，再在 `checks` 中查找 `regressed`。即使安装包验收断言失败，只要两份摘要可读，仍会生成比较报告。
+
 Download the `test-and-package-evidence` artifact from each CI run. Save the two copies of `reports/acceptance-summary.json` as `baseline.json` and `current.json`. This is the same summary used to check the installed package. A failed assertion can still produce a summary. If either suite report was unreadable, inspect the CI logs.
 
 从两次 CI 运行分别下载 `test-and-package-evidence`，将其中的 `reports/acceptance-summary.json` 分别另存为 `baseline.json` 和 `current.json`。安装包验收也使用这份摘要。断言失败时仍可生成摘要。若套件报告无法读取，请查看 CI 日志。
