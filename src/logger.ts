@@ -47,7 +47,11 @@ export function formatLogEntry(
   format: LogFormat,
 ): string {
   if (format === "json") {
-    return JSON.stringify(entry);
+    // Unicode-aware line readers also split on NEL and Unicode separators.
+    return JSON.stringify(entry).replace(
+      /[\u0085\u2028\u2029]/g,
+      (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
   }
 
   const color = entry.status >= 500 ? 31 : entry.status >= 400 ? 33 : 32;
@@ -58,7 +62,12 @@ export function formatLogEntry(
   const clean = (value: string) =>
     Array.from(value, (ch) => {
       const code = ch.charCodeAt(0);
-      return code < 32 || (code >= 127 && code <= 159) ? "?" : ch;
+      return code < 32 ||
+        (code >= 127 && code <= 159) ||
+        code === 0x2028 ||
+        code === 0x2029
+        ? "?"
+        : ch;
     }).join("");
   const ipStr = entry.clientIp ? ` (${clean(entry.clientIp)})` : "";
   return `[${clean(entry.timestamp)}] ${statusStr} ${clean(entry.method)} ${clean(entry.path)} - ${entry.durationMs.toFixed(2)}ms${ipStr} [${clean(entry.requestId)}]`;
