@@ -87,6 +87,48 @@ test("summary preserves exact Kite amounts and excludes endpoint and auth secret
   expect(JSON.stringify(report)).not.toContain("private-");
   expect(report.warnings).toEqual([]);
 });
+test("preflight explains a custom upstream header with no server value", () => {
+  for (const value of [undefined, "", "  "]) {
+    const report = checkConfig({
+      ...valid,
+      UPSTREAM_AUTH_HEADER: "  X-Private-Fixture  ",
+      UPSTREAM_AUTH_VALUE: value,
+    });
+    expect(report.ok).toBe(true);
+    expect(report.errors).toEqual([]);
+    expect(report.warnings.map((w) => w.field)).toEqual([
+      "UPSTREAM_AUTH_VALUE",
+    ]);
+    const text = formatConfigPreflight(report);
+    expect(text).toContain("UPSTREAM_AUTH_HEADER");
+    expect(text).toContain("removes");
+    expect(JSON.stringify(report).toLowerCase()).not.toContain(
+      "private-fixture",
+    );
+    expect(text.toLowerCase()).not.toContain("private-fixture");
+  }
+});
+
+test("preflight keeps default headers and configured credentials quiet", () => {
+  for (const extra of [
+    {},
+    { UPSTREAM_AUTH_HEADER: "  " },
+    { UPSTREAM_AUTH_HEADER: "  AuThOrIzAtIoN " },
+    {
+      UPSTREAM_AUTH_HEADER: "X-Private-Fixture",
+      UPSTREAM_AUTH_VALUE: "private-token",
+    },
+  ]) {
+    const report = checkConfig({ ...valid, ...extra });
+    expect(report.ok).toBe(true);
+    expect(report.warnings).toEqual([]);
+    expect(JSON.stringify(report).toLowerCase()).not.toContain("private-");
+    expect(formatConfigPreflight(report).toLowerCase()).not.toContain(
+      "private-",
+    );
+  }
+});
+
 test("operational warnings do not turn valid configuration into an error", () => {
   const report = checkConfig({
     ...valid,
@@ -239,6 +281,13 @@ test("preflight can require a warning-free configuration for CI", () => {
   for (const [env, flags, expectedExit, expectedWarnings] of [
     [{ ...valid, LOG_FORMAT: "plain" }, [], 0, 1],
     [{ ...valid, LOG_FORMAT: "plain" }, ["--fail-on-warning"], 2, 1],
+    [{ ...valid, UPSTREAM_AUTH_HEADER: "X-Api-Key" }, [], 0, 1],
+    [
+      { ...valid, UPSTREAM_AUTH_HEADER: "X-Api-Key" },
+      ["--fail-on-warning"],
+      2,
+      1,
+    ],
     [valid, ["--fail-on-warning"], 0, 0],
     [{ ...valid, PORT: "0" }, ["--fail-on-warning"], 1, 0],
   ] as const) {

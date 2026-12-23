@@ -313,6 +313,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 当 `MAINTENANCE_MODE` 的值无法识别、启动后仍会接收请求时，离线预检会给出警告。使用 `true` 或 `1` 启用维护排空，使用 `false` 或 `0` 显式关闭。
 
+如果 `UPSTREAM_AUTH_HEADER` 指定了自定义头，而 `UPSTREAM_AUTH_VALUE` 未设置或为空白，预检会提示网关将移除调用方的同名头，且不会补入服务端凭据。此配置仍可启动，使用 `--fail-on-warning` 时预检退出码为 2。默认的 `Authorization` 头不会单独触发这条警告。
+
 `LOG_FORMAT` 或 `LOG_ENABLED` 设为不支持的值时，预检会提示启动时分别使用 JSON
 格式或保持访问日志开启。这两条警告不会阻止启动，仅在使用 `--fail-on-warning` 时影响预检退出码。
 
