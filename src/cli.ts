@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 const args = process.argv.slice(2);
+// 只把单独输入的 -h 当帮助；作为文件名或其他选项值时保留原文。
+if (args.length === 1 && args[0] === "-h") args[0] = "--help";
 const switches = new Set([
   "--help",
   "--version",
@@ -63,9 +65,9 @@ if (unsupportedArgument) {
     else console.error(error);
     process.exitCode = 1;
   }
-} else if (process.argv.includes("--help")) {
+} else if (args.includes("--help")) {
   console.log(
-    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--fail-on-warning: exit 2 when a valid --check-config report has warnings\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, SERVICE_DESCRIPTION, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS, MAINTENANCE_MODE, RATE_LIMIT_RPS, RATE_LIMIT_BURST, FIREWALL_ALLOWLIST, FIREWALL_BLOCKLIST, TRUST_PROXY_HEADERS, TRUSTED_PROXY_CIDRS, LOG_FORMAT, LOG_ENABLED\nPAY_TO and UPSTREAM_URL are required to start the gateway or pass --check-config. Run --check-config without them to report missing settings.\n--probe-service and --check-challenge need no merchant configuration. --check-challenge still requires --pay-to.\nSee README.md for configuration and examples.",
+    "Usage: kite-x402-hono [--check-config [--json]]\n-h, --help: print this help without starting the server\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--fail-on-warning: exit 2 when a valid --check-config report has warnings\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, SERVICE_DESCRIPTION, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS, MAINTENANCE_MODE, RATE_LIMIT_RPS, RATE_LIMIT_BURST, FIREWALL_ALLOWLIST, FIREWALL_BLOCKLIST, TRUST_PROXY_HEADERS, TRUSTED_PROXY_CIDRS, LOG_FORMAT, LOG_ENABLED\nPAY_TO and UPSTREAM_URL are required to start the gateway or pass --check-config. Run --check-config without them to report missing settings.\n--probe-service and --check-challenge need no merchant configuration. --check-challenge still requires --pay-to.\nSee README.md for configuration and examples.",
   );
 } else if (
   args.includes("--fail-on-warning") &&
