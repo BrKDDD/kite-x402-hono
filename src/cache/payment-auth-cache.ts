@@ -35,6 +35,7 @@ export class PaymentAuthCache {
   }
 
   public get(paymentKey: string): CachedAuthEntry | null {
+    if (typeof paymentKey !== "string") return null;
     const now = this.now();
     const entry = this.cache.get(paymentKey);
     if (!entry) return null;
@@ -49,6 +50,12 @@ export class PaymentAuthCache {
   }
 
   public set(paymentKey: string, payerAddress: string, scheme = "x402"): void {
+    if (
+      typeof paymentKey !== "string" ||
+      typeof payerAddress !== "string" ||
+      typeof scheme !== "string"
+    )
+      throw new Error("Invalid auth cache entry");
     const now = this.now();
     const expiresAt = now + this.ttlMs;
     if (!Number.isSafeInteger(expiresAt))

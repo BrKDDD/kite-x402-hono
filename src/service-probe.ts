@@ -145,6 +145,7 @@ export async function probeService(
   const checks = await Promise.all(
     paths.map(async (path): Promise<ServiceEndpointResult> => {
       const controller = new AbortController();
+      const startedAt = performance.now();
       let expire!: () => void;
       const deadline = new Promise<never>((_, reject) => {
         expire = reject;
@@ -161,7 +162,12 @@ export async function probeService(
             method: "GET",
             redirect: "manual",
             credentials: "omit",
-            headers: { Accept: "application/json" },
+            cache: "no-store",
+            // Ask intermediaries to revalidate even when fetch has no local cache.
+            headers: {
+              Accept: "application/json",
+              "Cache-Control": "no-cache, no-store",
+            },
             signal: controller.signal,
           }),
         ).then((result) => {
@@ -200,6 +206,11 @@ export async function probeService(
               : "unreachable";
       } finally {
         clearTimeout(timer);
+        // Promise continuations may run before an overdue timer callback.
+        if (performance.now() - startedAt >= timeoutMs) {
+          controller.abort();
+          code = "timeout";
+        }
         // Do not wait for a remote producer's cancellation to complete.
         discard(response);
       }

@@ -13,6 +13,9 @@ export function structuredErrorLogger(
   options: StructuredErrorLoggerOptions = {},
 ): ErrorHandler {
   const sink = options.sink ?? console.error;
+  // Snapshot the boolean once at registration; only literal true enables
+  // stack logging, and stateful getters cannot change or break later errors.
+  const includeStack = options.includeStack === true;
   return (err, c) => {
     const candidate = c.req.header("x-request-id");
     const requestId =
@@ -26,7 +29,7 @@ export function structuredErrorLogger(
         requestId,
         status: 500,
         error: "internal_error",
-        ...(options.includeStack && { stack: err.stack }),
+        ...(includeStack && { stack: err.stack }),
       });
       void Promise.resolve(sink(line)).catch(() => {});
     } catch {

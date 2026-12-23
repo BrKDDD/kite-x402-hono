@@ -129,3 +129,45 @@ test("a delivery timeout remains a single structured failure", async () => {
   });
   expect(calls).toBe(1);
 });
+
+test("dispatch keeps the first message from a lazy transport error", async () => {
+  let reads = 0;
+  const error = Object.defineProperty(new Error(), "message", {
+    get: () => (++reads === 1 ? "offline" : 1n),
+  });
+  const result = await WebhookDispatcher.dispatch(
+    endpoint,
+    event,
+    mockFetch(async () => {
+      throw error;
+    }),
+  );
+  expect(result).toEqual({ success: false, error: "offline" });
+  expect(reads).toBe(1);
+});
+
+test("unreadable failures still resolve to a structured result", async () => {
+  const unreadable = Object.defineProperty(new Error(), "message", {
+    get() {
+      throw new Error("formatting failed");
+    },
+  });
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  for (const reason of [unreadable, proxy]) {
+    let calls = 0;
+    const result = await WebhookDispatcher.dispatch(
+      endpoint,
+      event,
+      mockFetch(async () => {
+        calls++;
+        throw reason;
+      }),
+    );
+    expect(result).toEqual({
+      success: false,
+      error: "Failed to dispatch webhook",
+    });
+    expect(calls).toBe(1);
+  }
+});

@@ -5,6 +5,41 @@ const example = fileURLToPath(
   new URL("../examples/upstream.ts", import.meta.url),
 );
 
+test.each(["--help", "-h"])(
+  "example %s prints the loopback setup without requiring a valid port",
+  (flag) => {
+    const result = Bun.spawnSync(
+      [process.execPath, "--no-env-file", example, flag],
+      {
+        env: { ...process.env, EXAMPLE_UPSTREAM_PORT: "invalid" },
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 3000,
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.toString()).toBe("");
+    expect(result.stdout.toString()).toContain("EXAMPLE_UPSTREAM_PORT");
+    expect(result.stdout.toString()).toContain("127.0.0.1");
+    expect(result.stdout.toString()).not.toContain("Example upstream:");
+  },
+);
+
+test("example rejects unexpected flags before starting", () => {
+  const result = Bun.spawnSync(
+    [process.execPath, "--no-env-file", example, "--unknown"],
+    {
+      env: { ...process.env, EXAMPLE_UPSTREAM_PORT: "0" },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 3000,
+    },
+  );
+  expect(result.exitCode).toBe(1);
+  expect(result.stdout.toString()).toBe("");
+  expect(result.stderr.toString()).toContain("bun run example --help");
+});
+
 test("two example servers can run on independently assigned loopback ports", async () => {
   const servers = Array.from({ length: 2 }, () =>
     Bun.spawn([process.execPath, "--no-env-file", example], {
@@ -37,6 +72,11 @@ test("two example servers can run on independently assigned loopback ports", asy
     expect(new Set(urls.map((url) => url.port)).size).toBe(2);
     for (const url of urls) {
       expect(url.hostname).toBe("127.0.0.1");
+      const health = await fetch(new URL("/healthz", url), {
+        signal: AbortSignal.timeout(1000),
+      });
+      expect(health.status).toBe(200);
+      expect(await health.json()).toEqual({ ok: true });
       const response = await fetch(new URL("/echo?message=hello", url), {
         signal: AbortSignal.timeout(1000),
       });
@@ -46,6 +86,16 @@ test("two example servers can run on independently assigned loopback ports", asy
         method: "GET",
       });
     }
+    const failure = await fetch(new URL("/fail", urls[0]!), {
+      method: "POST",
+      body: '{"message":"hello"}',
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(1000),
+    });
+    expect(failure.status).toBe(503);
+    expect(await failure.json()).toEqual({
+      error: "demonstration_upstream_failure",
+    });
   } finally {
     servers.forEach((server) => server.kill());
     await Promise.all(servers.map((server) => server.exited));
@@ -68,3 +118,26 @@ test.each(["65536", "-1", "1.5", ""])(
     );
   },
 );
+
+test("an occupied example port reports how to choose an available port", async () => {
+  const listener = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("existing listener"),
+  });
+  try {
+    const result = Bun.spawnSync([process.execPath, "--no-env-file", example], {
+      env: { ...process.env, EXAMPLE_UPSTREAM_PORT: String(listener.port) },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 3000,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString().trim()).toBe(
+      `Example upstream port ${listener.port} is already in use. Retry with EXAMPLE_UPSTREAM_PORT=0 to choose a free port.`,
+    );
+  } finally {
+    await listener.stop(true);
+  }
+});

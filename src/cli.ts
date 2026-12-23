@@ -4,7 +4,13 @@ const args = process.argv.slice(2).flatMap((argument) => {
   const value = argument.slice("--timeout-ms=".length);
   return ["--timeout-ms", value.startsWith("--") ? "" : value];
 });
-const switches = new Set(["--help", "--version", "--check-config", "--json"]);
+const switches = new Set([
+  "--help",
+  "--version",
+  "--check-config",
+  "--json",
+  "--fail-on-warning",
+]);
 const valueOptions = new Set([
   "--probe-service",
   "--check-challenge",
@@ -76,8 +82,17 @@ if (unsupportedArgument) {
   }
 } else if (process.argv.includes("--help")) {
   console.log(
-    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--timeout-ms MS: deadline for --probe-service or --check-challenge (1–300000; default 5000)\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS\nSee README.md for configuration and examples.",
+    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--fail-on-warning: exit 2 when a valid --check-config report has warnings\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--timeout-ms MS: deadline for --probe-service or --check-challenge (1–300000; default 5000)\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, SERVICE_DESCRIPTION, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS, MAINTENANCE_MODE, RATE_LIMIT_RPS, RATE_LIMIT_BURST, FIREWALL_ALLOWLIST, FIREWALL_BLOCKLIST, TRUST_PROXY_HEADERS, TRUSTED_PROXY_CIDRS, LOG_FORMAT, LOG_ENABLED\nPAY_TO and UPSTREAM_URL are required to start the gateway or pass --check-config. Run --check-config without them to report missing settings.\n--probe-service and --check-challenge need no merchant configuration. --check-challenge still requires --pay-to.\nSee README.md for configuration and examples.",
   );
+} else if (
+  args.includes("--fail-on-warning") &&
+  !args.includes("--check-config")
+) {
+  const error = "--fail-on-warning requires --check-config.";
+  if (args.includes("--json"))
+    console.log(JSON.stringify({ ok: false, error }));
+  else console.error(error);
+  process.exitCode = 1;
 } else if (
   (!hasChallenge && hasChallengeOption) ||
   (!hasChallenge && !hasProbe && (hasTimeout || args.includes("--network")))
@@ -191,18 +206,30 @@ if (unsupportedArgument) {
     else console.error(message);
     process.exitCode = 1;
   }
-} else if (process.argv.includes("--check-config")) {
+} else if (args.includes("--check-config")) {
   // 离线诊断只加载配置校验，避免初始化服务器依赖。
-  const { checkConfig, formatConfigPreflight } = await import(
-    "./config-preflight.js"
-  );
-  const report = checkConfig();
-  console.log(
-    process.argv.includes("--json")
-      ? JSON.stringify(report)
-      : formatConfigPreflight(report),
-  );
-  process.exitCode = report.ok ? 0 : 1;
+  try {
+    const { checkConfig, formatConfigPreflight } = await import(
+      "./config-preflight.js"
+    );
+    const report = checkConfig();
+    console.log(
+      args.includes("--json")
+        ? JSON.stringify(report)
+        : formatConfigPreflight(report),
+    );
+    process.exitCode = !report.ok
+      ? 1
+      : args.includes("--fail-on-warning") && report.warnings.length > 0
+        ? 2
+        : 0;
+  } catch {
+    const error = "Configuration check could not be completed.";
+    if (args.includes("--json"))
+      console.log(JSON.stringify({ ok: false, error }));
+    else console.error(error);
+    process.exitCode = 1;
+  }
 } else if (args.includes("--json")) {
   console.log(
     JSON.stringify({

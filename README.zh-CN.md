@@ -27,6 +27,8 @@ bun run example
 `EXAMPLE_UPSTREAM_PORT=8082 bun run example`，再把 `.env` 的 `UPSTREAM_URL`
 设为 `http://127.0.0.1:8082`。也可设 `EXAMPLE_UPSTREAM_PORT=0` 让系统分配端口，
 然后把示例输出的 URL 填入 `UPSTREAM_URL`。
+运行 `bun run example --help` 可查看端口设置。向示例的回环地址发送 `GET /healthz` 可检查示例服务是否可用。
+向本地示例服务发送 `GET /fail` 或 `POST /fail` 可模拟 503 响应。
 
 在另一个终端启动代理：
 
@@ -41,7 +43,7 @@ curl -i 'http://localhost:8080/v1/echo?message=hello'
 
 `/healthz` 直接返回 200，携带 `Cache-Control: no-store`，避免 HTTP 缓存复用之前的存活结果。该请求无需访问 facilitator。`/.well-known/x402` 暴露免付费的协议与定价元数据（Kite 网络、代币合约与精度、原子价格与收款地址），供自主 AI Agent 自动发现。`/readyz` 会实际调用
 facilitator 的 `/supported` 接口，只有当前配置的 Kite 网络、x402 v2 和 exact 模式均被支持时才返回
-200；这不保证上游就绪或实际结算成功。`/stats` 返回运行指标（运行秒数、当前并发占用率、请求总量、挑战数与成功数），携带 `Cache-Control: no-store` 且无需访问 facilitator。`/v1/echo` 在 facilitator 可访问并支持
+200；它会一次性快照能力列表与每个声明条目的字段，使校验和匹配共享同一次观测，且不保证上游就绪或实际结算成功。`/stats` 返回运行指标（运行秒数、当前并发占用率、请求总量、挑战数与成功数），携带 `Cache-Control: no-store` 且无需访问 facilitator。`/v1/echo` 在 facilitator 可访问并支持
 所选网络时，未付款请求会返回带有 x402 v2 `PAYMENT-REQUIRED` 的 402。如果 facilitator
 不可用，会返回 503；未完成付款验证前，代理不会调用上游。
 
@@ -108,7 +110,8 @@ Bun.serve({ port: config.port, fetch: app.fetch });
 `UPSTREAM_TIMEOUT_MS` 同样约束等待上游响应头：即使注入的 transport 忽略 abort signal，
 网关也会超时后返回 `504 {"error":"upstream_timeout_or_abort"}`。已中止的付费请求不会调用
 transport；网关返回后迟到的响应体会被尽力取消，迟到的拒绝会被观察并忽略。超时不代表
-上游没有产生副作用。
+上游没有产生副作用。若调用方在上游响应可用的同一 JavaScript turn 内中止，代理在转发
+无响应体的成功响应前仍会检查已观察到的中止并返回 `504`。
 
 | 网络   | CAIP-2        | 代币   | 精度 | EIP-712 域                         |
 | ------ | ------------- | ------ | ---- | ---------------------------------- |
@@ -141,7 +144,7 @@ transport；网关返回后迟到的响应体会被尽力取消，迟到的拒�
 - `/healthz` 只表示进程存活，不代表上游或 facilitator 已就绪。可用 `/readyz` 检查 facilitator 是否可达且支持所配置的网络。
 - 每个响应都带 `X-Request-ID` 头。调用方传入自己的 `x-request-id`（仅限字母、数字、`.`、`_`、`~`、`-`，最长 128 字符）会被原样回显并透传上游，使 agent、wrapper 与上游日志可用同一 ID 关联；不安全的值会被替换为新 UUID。
 
-活跃 nonce 租约随请求生命周期保留，不再由 `inFlightTtlMs` 到期回收。中间件通过拥有者绑定的租约释放或提交，旧请求无法修改替换租约。已消费记录仍为进程内、有限保留时间；持久化与多实例协调需要应用提供。
+活跃 nonce 租约随请求生命周期保留，不再由 `inFlightTtlMs` 到期回收。中间件通过拥有者绑定的租约释放或提交，旧请求无法修改替换租约。若结算前提交租约失败（例如本地时钟为非有限值），请求会释放该租约以便重试，而不会让 nonce 永久停留在在途状态。预留 nonce 前，中间件只读取一次 facilitator 验证结果中的 payer 以及授权载荷和 authorization 字段，避免有状态 getter 为已验证的付款登记不同的身份或 nonce。超出安全数值范围或到期时间相加会丢失整数精度的时钟观测，会在修改 nonce guard 状态前被拒绝，避免极大的有限时钟把已消费期限舍入到当前时间戳。已消费记录仍为进程内、有限保留时间；持久化与多实例协调需要应用提供。
 
 ## 验证
 
@@ -260,33 +263,56 @@ AI 工具参与了开发；BrK 审核并负责此贡献。项目自己的 Wrappe
 
 PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-review-2026-11-06.md)。新增工具需要显式接入应用。
 
+可选的 `WebhookDispatcher.dispatch()` 在准备或发送通知时遇到异常，只读取一次 `Error` 的消息。无法检查异常或没有可用消息时，返回 `{ success: false, error: "Failed to dispatch webhook" }`。通知失败不能证明结算失败，也不能作为再次付款的依据。
+
 可选的 `TrafficShaper` 在排队时间达到 `queueTimeoutMs` 时拒绝执行该任务，即使定时器回调延迟也会在出队时检查。超时仅适用于等待执行名额的阶段，设为 `0` 可禁用。
 
 可选组件 `PrometheusMetricsExporter` 的 `incPaymentSettled` 方法要求成功和失败结算均传入非负 `bigint` 金额。金额无效时，方法会在更新任何指标前抛出异常。
+
+可选的限流工具（`AdaptiveRateLimiter`、`TokenBucketRateLimiter`、`createRateLimiterMiddleware()` 和 `adaptiveRateLimiter()`）在创建时对每个支持的配置属性只读取一次，校验并安装同一份值。有状态 getter 无法在校验后替换已验证的容量、补充速率、清理间隔、窗口限制或键提取函数；首个值无效时会在读取后续选项前失败。
+可选的 `LatencyHistogram` 会拒绝使累计延迟总和变为非有限数的样本，且不改变已有计数、分桶或平均值；有限的总和仍正常接受。
+
+可选的 `ResponseCacheStore` 在构造时对 `defaultTtlSeconds` 和 `maxEntries` 各只读取一次，校验并安装同一份值；默认 TTL 换算为毫秒后溢出会在构造时被拒绝。有状态 getter 无法通过校验后替换已安装的缓存限制。
+
+可选的 `EdgeRateThrottler.isAllowed()` 只接受非空原始字符串客户端标识；非字符串、null、undefined 和空字符串会在读取时钟或访问后端前被拒绝，避免不同值经字符串拼接共用同一个后端计数键。
+
+可选的 `shouldCompress(contentLength, mimeType)` 只接受不小于 1024 字节的有限数值长度和字符串媒体类型。`NaN`、`Infinity`、`undefined`、数字字符串及非字符串 MIME 值等非有限或非数值输入返回 `false`，不会错误允许压缩或抛出异常；合法阈值与媒体类型匹配保持不变。该函数只是判断辅助函数，不会在默认代理中启用压缩。
 
 ### 可选的结构化错误处理器
 
 通过 `app.onError(structuredErrorLogger({ sink: console.error }))` 显式注册；不要使用 `app.use`，因为 Hono 会先处理路由异常。该工具从包根目录导出，注册会替换原有异常处理器，所有捕获异常统一返回 500（包括抛出的 HTTP 异常）；业务响应应正常返回，或另行组合异常策略。默认 `createApp()` 行为保持不变。
 
-响应为 `{ error: "internal_error", requestId }`，禁止缓存。沿用经过校验的 `X-Request-ID`，缺失或非法时生成 UUID；不再新增 `X-Trace-ID`。服务端输出 JSON 日志，默认不记录原始异常消息。`includeStack: true` 仅在服务端日志中加入堆栈，日志可能因此包含敏感信息。外层自定义请求 ID 中间件应保留错误响应已有的 ID。
+响应为 `{ error: "internal_error", requestId }`，禁止缓存。沿用经过校验的 `X-Request-ID`，缺失或非法时生成 UUID；不再新增 `X-Trace-ID`。服务端输出 JSON 日志，默认不记录原始异常消息。只有字面量 `includeStack: true` 才会在服务端日志中加入堆栈（日志可能因此包含敏感信息），且该选项在创建处理器时读取一次。外层自定义请求 ID 中间件应保留错误响应已有的 ID。
 
 ### 可选回执缓存与 CORS 白名单
 
 `ReceiptMemoryCache` 提供毫秒 TTL 和 LRU 淘汰，读取及 has 查询都会更新访问顺序，输入输出均隔离复制。金额支持 uint256 范围的 bigint、十进制整数字符串或安全整数。它只保存调用者已经验证的回执，不提供支付验证、持久化防重放或自动跨链隔离；不同链和资产应使用独立实例或明确隔离的键。索引查询和对账可使用已有 ReceiptStore、SettlementReconciler。
 
+`ReceiptStore.saveReceipt` 要求 `txHash`、`requestId`、`payerAddress`、`recipientAddress` 和 `network` 均为非空原始字符串；其他运行时类型（包括空值、包装字符串和对象）会在清理、覆盖或容量淘汰前被拒绝，不会改变已有归档或累计量，也不会保留调用方对象引用。
+
+`PaymentAuthCache` 仅接受原始字符串类型的缓存键、付款人地址和 scheme；非字符串输入会在修改缓存或读取时钟前被拒绝，`get()` 对字符串键返回独立的快照副本。
+
+`SettlementReconciler.query()` 对 `payer`、`success` 和 `limit` 过滤字段各只读取一次，校验与过滤使用同一份观测值，避免有状态 getter 在校验后改变查询结果。
+
+`SettlementReconciler.record()` 还要求 `txHash`、`payer`、`payTo` 和 `network` 为原始字符串。JavaScript 调用方传入数字、对象或包装 `String` 时，原先会在 `toLowerCase()`/`trim()` 处抛出 `TypeError`，或把非原始标识写入索引；现在会在网络绑定、去重或容量淘汰之前以校验 `Error` 拒绝。构造函数显式传入的 `network` 同样必须是非空且无首尾空白的原始字符串：非原始值、空字符串或未修剪的值会以 `Error("Invalid settlement network")` 拒绝，而不会在 `trim()` 处抛出 `TypeError`，包装 `String` 也不会被存成网络绑定。省略 `network` 时仍由第一条被接受的回执完成绑定。`txHash` 为 `null` 或缺失时仍沿用原有的 “Missing transaction hash” 提示。`getByTxHash()` 和 `getByPayer()` 对非字符串查询返回未命中；`query()` 会拒绝非字符串（`null` 除外）的 `payer` 过滤条件，而不是静默返回全部保留回执。此外，`record()` 对 `null` 或非对象回执以 `Error("Invalid settlement receipt")` 拒绝，而不是抛出 `TypeError`；提供的 `errorReason` 若不是原始字符串，则以 `Error("Invalid settlement error reason")` 拒绝，且该字段只读取一次。`query()` 对 `null` 或非对象过滤条件以 `Error("Invalid settlement query")` 拒绝；提供的 `success` 过滤值若不是布尔值（如 `"true"`、`1`、`null` 或包装 `Boolean`），则以 `Error("Invalid query success filter")` 拒绝，而不是静默返回空结果。
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` 需要显式接入并替换其他 CORS 中间件。字符串匹配完整 HTTP(S) origin，正则必须匹配整个 origin；凭证需要显式开启。仅合法浏览器预检返回 204，拒绝的预检返回 403，普通 OPTIONS 继续进入支付处理。支持 Payment-Signature、Idempotency-Key 并暴露支付响应头。CORS 不提供身份认证。两项工具均不会由 createApp 自动启用。
 
 ### 离线配置预检
 
-启动网关前执行 `bun src/cli.ts --check-config`（Bun 自动读取本地 `.env`）；构建后可用 `bun dist/cli.js --check-config --json` 输出机器可读报告。安装包含此功能的新版本后，可使用 `bunx kite-x402-hono --check-config`。配置通过退出码为 0，配置错误为 1；警告不改变退出码。
+启动网关前执行 `bun src/cli.ts --check-config`（Bun 自动读取本地 `.env`）。构建后可用 `bun dist/cli.js --check-config --json` 输出机器可读报告。安装包含此功能的新版本后，可使用 `bunx kite-x402-hono --check-config`。配置通过退出码为 0，配置错误为 1。CI 可加上 `--fail-on-warning`，在配置有效但有警告时返回 2。报告中的 `ok` 仍表示配置能否通过启动校验。
 
 `--json` 需与诊断命令一起使用。单独使用时，CLI 向标准输出写入 JSON 格式的用法错误，
 退出码为 1，不会启动网关。
 
 预检复用 `loadConfig` 的启动校验规则，一次报告多个字段错误。输出仅包含字段名、固定修复提示和 Kite 网络、资产、最小单位价格，不打印密钥、原始 URL 或解析异常内容。未设置的可选字段保持启动默认值，布尔和日志设置沿用原有解释规则。修正错误后再次运行可查看完整摘要和部署警告。代码调用可导入 `checkConfig(env)`、`formatConfigPreflight(report)`。
 
+维护模式下，`/healthz` 仍返回 200，可用于存活探测。`/readyz` 和 `/v1/*` 返回 503，并附带 `Retry-After: 60` 和 `Cache-Control: no-store`。负载均衡器可用 `/readyz` 决定是否继续分流请求。
+
+当 `MAINTENANCE_MODE` 的值无法识别、启动后仍会接收请求时，离线预检会给出警告。使用 `true` 或 `1` 启用维护排空，使用 `false` 或 `0` 显式关闭。
+
 `LOG_FORMAT` 或 `LOG_ENABLED` 设为不支持的值时，预检会提示启动时分别使用 JSON
-格式或保持访问日志开启。这两条警告不会阻止启动，也不会使预检失败。
+格式或保持访问日志开启。这两条警告不会阻止启动，仅在使用 `--fail-on-warning` 时影响预检退出码。
 
 这是离线配置检查，不监听端口、不访问上游或支付服务、不验证钱包所有权，也不执行付款。未知或拼错的环境变量名不在检查范围内。服务连通性和真实支付验收需要另行进行。
 
@@ -306,6 +332,8 @@ bun dist/cli.js --probe-service https://your-gateway.example --network mainnet -
 与通用 ReadinessProbe 的 HTTP 状态探测不同，该工具只请求同一网关的 `/healthz`、`/readyz`、`/.well-known/x402`，校验响应结构、预期 Kite 网络、代币地址/精度及基本支付发现字段。能区分维护模式、支付服务不可用、不支持目标网络，以及连接失败、超时、重定向、HTTP 错误和网络/资产/协议不匹配。发现信息遵循本网关的格式，不代表通用 x402 标准。
 
 使用可选的 `ReadinessProbe` 类时，`check(true)` 会跳过缓存快照。即使另一调用方正在读取缓存，也可以发起强制刷新；刷新期间的并发调用共享同一次实际探测。
+
+请求失败时，快照中的 `error` 仅使用固定诊断文本 `Probe request failed`，不会包含原始传输异常或 URL 详情。
 
 三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。命令行可用 `--timeout-ms` 设置 1–300000 毫秒的整数超时。库调用可向 `probeService({ origin, expectedNetwork, timeoutMs })` 传入 `timeoutMs`。即使注入的 fetch 忽略取消信号，调用方的等待时间仍受该截止时间限制。探测器会尝试取消迟到的响应体，底层 I/O 的终止和资源释放由传输实现负责。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
 
@@ -398,7 +426,12 @@ CI 归档 Markdown 摘要；成功退出 0，失败退出 1。
 摘要只是模拟断言的汇总，不是签名证明、真实密码学验签、链上结算或 npm 发布凭证，
 也不认证输入报告的真实性。重试检查仅针对显式启用内存 nonce guard 的配置。
 
-See [Acceptance troubleshooting / 验收排查](docs/acceptance-troubleshooting.md) for failure reason codes and reproduction commands.
+可用 `npm run acceptance:compare -- baseline-summary.json current-summary.json`
+比较两份已保存的 schema 2 摘要。默认输出简明的人类可读结果；添加 `--json`
+可输出机器可读的前后报告、套件状态和逐项变化。退出码 0 表示比较完成。
+请检查当前报告结果判断最新验收是否通过。输入无效或无法读取时退出码为 1。
+
+[验收排查指南](docs/acceptance-troubleshooting.md)包含失败原因、生成归档的命令、比较示例和退出码。
 
 See [Diagnostics and acceptance handoff / 诊断与验收交接](docs/diagnostics-handoff.md) for reproduction, package verification and contribution provenance.
 
