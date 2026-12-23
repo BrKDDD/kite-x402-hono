@@ -49,19 +49,13 @@ export class ReceiptMemoryCache {
     this.lastObservedMs = Math.max(this.lastObservedMs, observed);
     return this.lastObservedMs;
   }
-  public set(
+  /** Validate the receipt snapshot and TTL before storing. */
+  private validateEntry(
     receiptId: string,
-    data: CachedReceipt,
-    ttlMs = this.defaultTtlMs,
+    copy: CachedReceipt,
+    ttlMs: number,
+    now: number,
   ): void {
-    const now = this.monotonicNow();
-    // Validate and store the same field snapshot.
-    const copy: CachedReceipt = {
-      receiptId: data.receiptId,
-      payer: data.payer,
-      amount: data.amount,
-      timestamp: data.timestamp,
-    };
     if (
       !receiptId ||
       receiptId.length > 512 ||
@@ -76,6 +70,21 @@ export class ReceiptMemoryCache {
       tryParseAtomicAmount(copy.amount) === null
     )
       throw new Error("Invalid receipt or TTL");
+  }
+  public set(
+    receiptId: string,
+    data: CachedReceipt,
+    ttlMs = this.defaultTtlMs,
+  ): void {
+    const now = this.monotonicNow();
+    // Validate and store the same field snapshot.
+    const copy: CachedReceipt = {
+      receiptId: data.receiptId,
+      payer: data.payer,
+      amount: data.amount,
+      timestamp: data.timestamp,
+    };
+    this.validateEntry(receiptId, copy, ttlMs, now);
     for (const [key, entry] of this.cache)
       if (entry.expiresAt <= now) this.cache.delete(key);
     this.cache.delete(receiptId);
