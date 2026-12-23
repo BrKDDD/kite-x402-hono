@@ -134,6 +134,20 @@ test("discovery price rejects malformed supplied USD text", async () => {
   );
 });
 
+test("discovery price rejects whitespace-only supplied USD text", async () => {
+  const invalid = ["", " ", "   ", "\t", "\n", " \t\n "];
+  const reports = await Promise.all(
+    invalid.map((usd) =>
+      inspect("testnet", (body) => {
+        body.pricing.usd = usd;
+      }),
+    ),
+  );
+  expect(reports.map((report) => report.checks[2]?.code)).toEqual(
+    invalid.map(() => "invalid_response"),
+  );
+});
+
 test("discovery price rejects nonstring supplied USD without leaking remote content", async () => {
   const invalid = [null, false, 1, [], { remote: "private-discovery-value" }];
   const reports = await Promise.all(
