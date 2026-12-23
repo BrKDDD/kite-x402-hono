@@ -269,21 +269,22 @@ async function readSavedReport(path: string, suite: "Local" | "Delivery") {
 
 async function runCli(args: string[]): Promise<number> {
   const usage =
-    "Usage: bun dist/acceptance-report.js [--json | --help]\n       bun dist/acceptance-report.js --from-reports LOCAL_JSON DELIVERY_JSON [--json]";
+    "Usage: bun dist/acceptance-report.js [--json | --help | -h]\n       bun dist/acceptance-report.js --from-reports LOCAL_JSON DELIVERY_JSON [--json]";
+  const shortHelp = args.length === 1 && args[0] === "-h";
   const options = args.filter((arg) => arg !== "--json");
   const fromReports = options[0] === "--from-reports";
   if (
     fromReports
       ? options.length !== 3 ||
         options.slice(1).some((path) => !path || path.startsWith("--"))
-      : options.some((arg) => arg !== "--help")
+      : !shortHelp && options.some((arg) => arg !== "--help")
   ) {
     console.error(usage);
     return 1;
   }
-  if (args.includes("--help")) {
+  if (shortHelp || args.includes("--help")) {
     console.log(
-      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again.\n--json  Print the summary as JSON instead.`,
+      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again.\n--json  Print the summary as JSON instead.\n-h, --help  Print this help and exit.`,
     );
     return 0;
   }
