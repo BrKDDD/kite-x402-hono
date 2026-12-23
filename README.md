@@ -29,7 +29,7 @@ The example listens on loopback port 8081 by default. If it is busy, start it
 with `EXAMPLE_UPSTREAM_PORT=8082 bun run example` and set `UPSTREAM_URL=http://127.0.0.1:8082`
 in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
 copy the URL the example prints into `UPSTREAM_URL`.
-Run `bun run example --help` to see the available settings.
+Run `bun run example --help` to see the available settings. Send `GET /healthz` directly to the example's loopback URL to check availability.
 Use `GET /fail` or `POST /fail` on the local example upstream to simulate a 503 response.
 To simulate a slow response, start the example with `EXAMPLE_UPSTREAM_DELAY_MS=2000 bun run example`.
 For a local timeout test, set the proxy's `UPSTREAM_TIMEOUT_MS` below that delay.
@@ -166,8 +166,10 @@ Compatibility notes:
   even when an injected transport ignores its abort signal. A pre-aborted paid
   request never calls the transport; after the gateway returns
   `504 {"error":"upstream_timeout_or_abort"}`, a late response body is cancelled
-  on a best-effort basis and a late rejection is observed. A timeout does not
-  prove that an upstream side effect did not occur.
+  on a best-effort basis and a late rejection is observed. If the caller aborts
+  in the same JavaScript turn an upstream response becomes available, an already
+  observed abort is still checked before forwarding a bodyless success response.
+  A timeout does not prove that an upstream side effect did not occur.
 - Upstream actions happen before settlement. For non-idempotent POST operations,
   settlement failure does not undo the upstream action. Use an upstream with
   idempotency support; the wrapper does not provide exactly-once execution.
@@ -178,7 +180,9 @@ Compatibility notes:
   `Cache-Control: no-store` so HTTP caches do not reuse a previous liveness result.
 - `/readyz` checks downstream readiness: the wrapper process is up and the facilitator
   advertises the configured protocol and network. Each probe contacts the facilitator;
-  use an appropriate probe interval. It does not verify upstream health or actual settlement.
+  use an appropriate probe interval. It snapshots the advertised capability list and
+  each kind's fields once, so validation and matching share one observation. It does
+  not verify upstream health or actual settlement.
 - `/metrics` exposes internal diagnostics (uptime, total/active requests, HTTP status
   distribution counts, and process memory usage) without contacting backends.
 - Every response carries an `X-Request-ID` header. Send your own `x-request-id`
@@ -196,14 +200,17 @@ Compatibility notes:
 - Unmatched or unknown routes return structured JSON `404 {"error":"not_found"}` with
   `Cache-Control: no-store` rather than unformatted plaintext error responses.
 
-Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
+Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. If committing the reservation before settlement fails (for example, on a non-finite local clock), the request releases the lease for retry instead of leaving the nonce in-flight. Before reserving a nonce, the middleware snapshots the facilitator's verified payer and the authorization payload/authorization lookups once, so stateful getters cannot reserve a different identity or nonce than the verified payment. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
 
 The nonce guard clamps valid clock observations across reads and writes. A
 backward wall-clock correction before settlement cannot start consumed retention
 before a time the guard already observed, or revive an observed expired state.
 `clear()` removes records while retaining this clock baseline. Exact-deadline
 expiry, owner isolation, and finite fractional/negative test clocks remain
-supported. This is conservative wall-clock handling, not a trusted elapsed-time
+supported. Observations outside the safe numeric range (or whose deadline
+addition would lose integer precision) are rejected before guard state changes,
+so a huge finite clock cannot collapse a consumed deadline onto its own timestamp.
+This is conservative wall-clock handling, not a trusted elapsed-time
 source: forward jumps can still expire retention, and the guard neither replaces
 on-chain nonce checks nor guarantees exactly-once upstream execution.
 
@@ -405,7 +412,7 @@ sum by (job) (rate(x402_facilitator_duration_seconds_count[5m]))
 
 The optional `LatencyHistogram` also rejects any sample that would make its accumulated latency total non-finite, leaving existing counts, buckets and averages unchanged. Finite totals remain accepted.
 
-`/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it.
+`/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it. During maintenance, `/healthz` stays at 200 for liveness. `/readyz` and `/v1/*` return 503 with `Retry-After: 60` and `Cache-Control: no-store`. Use `/readyz` when deciding whether to route requests.
 
 Access logs omit query strings, bodies and payment signatures. `clientIp` uses the same resolved identity as the firewall and rate limiter. JSON is recommended for production.
 
@@ -440,6 +447,17 @@ algorithm, timeout validation and response cleanup policy are preserved. Receive
 must still authenticate the body before using its fields; notification failure
 does not prove settlement failure or authorize another payment. This utility does
 not add retries or install webhooks on the default proxy.
+
+When preparation or delivery throws, `WebhookDispatcher.dispatch()` reads an
+`Error` message once. If the thrown value cannot be inspected or has no usable
+message, the result is `{ success: false, error: "Failed to dispatch webhook" }`.
+
+The optional `shouldCompress(contentLength, mimeType)` helper only accepts a
+finite numeric length of at least 1024 bytes and a string media type. Non-finite
+or non-numeric lengths such as `NaN`, `Infinity`, `undefined`, numeric strings
+and non-string MIME values return `false` instead of admitting the response or
+throwing; valid threshold and media-type matching remain unchanged. It is a
+predicate only and does not enable compression in the default proxy.
 
 ### Optional tiered-fee volume retention
 
@@ -477,7 +495,7 @@ app.onError(structuredErrorLogger({ sink: (line) => console.error(line) }));
 
 Register with `app.onError`, not `app.use`: Hono handles route exceptions internally before `next()` returns. This opt-in handler replaces the application's previous error handler. Every caught exception becomes a generic HTTP 500, including thrown HTTP exceptions; return deliberate business responses normally or compose a separate error policy. Existing `createApp()` behavior is unchanged unless you replace its handler explicitly.
 
-Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a UUID. IDs are correlation labels, not trusted identities. The response contains `{ error: "internal_error", requestId }` and `Cache-Control: no-store`. Logs are JSON; raw error messages are omitted by default. `includeStack: true` includes stacks only in server logs, which may then contain secrets. This handler does not emit `X-Trace-ID`. A custom outer request-ID middleware should preserve the response ID instead of replacing it.
+Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a UUID. IDs are correlation labels, not trusted identities. The response contains `{ error: "internal_error", requestId }` and `Cache-Control: no-store`. Logs are JSON; raw error messages are omitted by default. Only literal `includeStack: true` includes stacks in server logs, which may then contain secrets; the option is read once when the handler is created. This handler does not emit `X-Trace-ID`. A custom outer request-ID middleware should preserve the response ID instead of replacing it.
 
 ### Optional receipt cache and CORS allowlist
 
@@ -488,8 +506,33 @@ Valid incoming `X-Request-ID` values are reused; missing/invalid IDs receive a U
 `SettlementReconciler.record()` requires a literal boolean `success` value; strings,
 numbers and objects are rejected before network binding, deduplication or capacity
 eviction. Valid failed receipts keep their permissive amount representation for
-telemetry, and only successful amounts enter the total. These caller-supplied
+telemetry, and only successful amounts enter the total. `query()` snapshots the
+`payer`, `success` and `limit` filter fields once, so validation and filtering use
+the same observed values for getter-backed filters. These caller-supplied
 records remain in-memory bookkeeping, not independent proof of chain settlement.
+
+`SettlementReconciler.record()` also requires `txHash`, `payer`, `payTo` and
+`network` to be primitive strings. JavaScript callers that pass numbers, objects
+or boxed `String` values previously hit a `TypeError` from `toLowerCase()`/`trim()`,
+or stored a non-primitive identifier; they are now rejected with a validation
+`Error` before network binding, deduplication or capacity eviction. An explicit
+constructor `network` follows the same rule: a non-primitive, empty, or untrimmed
+value is rejected with `Error("Invalid settlement network")` instead of a
+`TypeError` from `trim()`, and a boxed `String` is not stored as the binding.
+Omitting `network` still binds on the first accepted receipt. `null` or
+missing `txHash` keeps the existing "Missing transaction hash" message.
+`getByTxHash()` and `getByPayer()` return no match for non-string lookups, and
+`query()` rejects a non-string `payer` filter (other than `null`) instead of
+silently returning every retained receipt.
+
+`SettlementReconciler.record()` rejects a `null` or non-object receipt with
+`Error("Invalid settlement receipt")` instead of a `TypeError`, and a provided
+`errorReason` that is not a primitive string with
+`Error("Invalid settlement error reason")`, reading that field once. `query()`
+rejects a `null` or non-object filter with `Error("Invalid settlement query")`,
+and a provided `success` filter that is not a boolean (such as `"true"`, `1`,
+`null` or a boxed `Boolean`) with `Error("Invalid query success filter")`
+instead of silently returning no receipts.
 
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
 
@@ -497,7 +540,11 @@ records remain in-memory bookkeeping, not independent proof of chain settlement.
 
 `ReceiptStore.saveReceipt` retains its bigint-only input contract. Each
 `amountAtomic` must be a nonnegative uint256, including zero and `2^256 - 1`;
-invalid values are rejected before cleanup, overwrite or capacity eviction.
+invalid values are rejected before cleanup, overwrite or capacity eviction. The
+`txHash`, `requestId`, `payerAddress`, `recipientAddress` and `network` metadata
+fields must also be non-empty primitive strings; other runtime types (including
+empty values, boxed strings and objects) are rejected before any archive state
+changes, so no caller-owned reference enters the store.
 `getPayerVolume` still sums valid receipts with arbitrary-precision bigint, so a
 total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
 lookup and owned snapshots remain unchanged. This optional in-memory archive
@@ -556,6 +603,8 @@ System wall-clock adjustments cannot produce negative or inflated durations.
 Snapshot `timestamp` remains Unix wall time. Cache TTL, concurrent probe sharing,
 target revisions and HTTP transport-health rules are unchanged; these helper
 results do not prove payment verification, settlement or default gateway readiness.
+Failed requests expose only the fixed `Probe request failed` diagnostic in the
+`error` field; raw transport exceptions and target URL details are omitted.
 
 ### Inspect an unpaid payment challenge
 

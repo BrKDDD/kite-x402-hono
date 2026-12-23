@@ -26,6 +26,11 @@ import { createPaymentProtection } from "./payment-protection.js";
 import { createAccessLogger } from "./logger.js";
 import { clientIpResolver } from "./client-ip.js";
 
+const maintenanceHeaders = {
+  "retry-after": "60",
+  "cache-control": "no-store",
+} as const;
+
 export interface AppOptions {
   facilitator?: FacilitatorClient;
   fetchUpstream?: FetchUpstream;
@@ -390,33 +395,41 @@ export function createApp(
   // advertises the configured protocol and network; this does not prove settlement.
   app.get("/readyz", async (c) => {
     if (config.maintenanceMode) {
-      return c.json({ ok: false, error: "maintenance_mode" }, 503, {
-        "cache-control": "no-store",
-      });
+      return c.json(
+        { ok: false, error: "maintenance_mode" },
+        503,
+        maintenanceHeaders,
+      );
     }
-    let supported;
+    let kinds: { network: string; scheme: string; x402Version: number }[];
     try {
-      supported = await supportedForReadiness();
+      const supported = await supportedForReadiness();
       // 远端 JSON 不受 TypeScript 类型约束；畸形能力数据也属于依赖不可用。
-      if (
-        !supported ||
-        !Array.isArray(supported.kinds) ||
-        supported.kinds.some(
-          (kind) =>
-            !kind ||
-            typeof kind.network !== "string" ||
-            typeof kind.scheme !== "string" ||
-            !Number.isSafeInteger(kind.x402Version) ||
-            kind.x402Version < 1,
-        )
-      )
+      // 一次快照能力列表和每个字段，保证验证与匹配使用同一份观测。
+      const rawKinds = supported?.kinds;
+      if (!Array.isArray(rawKinds))
         throw new Error("Invalid facilitator supported response");
+      kinds = [];
+      for (const kind of rawKinds) {
+        if (!kind) throw new Error("Invalid facilitator supported response");
+        const network = kind.network;
+        const scheme = kind.scheme;
+        const x402Version = kind.x402Version;
+        if (
+          typeof network !== "string" ||
+          typeof scheme !== "string" ||
+          !Number.isSafeInteger(x402Version) ||
+          x402Version < 1
+        )
+          throw new Error("Invalid facilitator supported response");
+        kinds.push({ network, scheme, x402Version });
+      }
     } catch {
       return c.json({ ok: false, error: "facilitator_unavailable" }, 503, {
         "cache-control": "no-store",
       });
     }
-    const offered = supported.kinds.some(
+    const offered = kinds.some(
       (kind) =>
         kind.network === config.chain.network &&
         kind.scheme === "exact" &&
@@ -481,10 +494,7 @@ export function createApp(
           message: "Service is currently undergoing maintenance",
         },
         503,
-        {
-          "retry-after": "60",
-          "cache-control": "no-store",
-        },
+        maintenanceHeaders,
       );
     }
     try {

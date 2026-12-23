@@ -8,12 +8,14 @@ import { join } from "node:path";
 const cli = "node_modules/kite-x402-hono/dist/acceptance-compare.js";
 const [baseline, installed] = process.argv.slice(2);
 
-function compare(before, after, expectedCode) {
-  const result = spawnSync(
-    "bun",
-    [cli, before, after, "--json", "--fail-on-regression"],
-    { encoding: "utf8", timeout: 15000 },
-  );
+const regressionFlag = "--fail-on-regression";
+const currentFlag = "--require-current-pass";
+
+function compare(before, after, expectedCode, flags = [regressionFlag]) {
+  const result = spawnSync("bun", [cli, before, after, "--json", ...flags], {
+    encoding: "utf8",
+    timeout: 15000,
+  });
   if (result.error) throw result.error;
   assert.equal(result.status, expectedCode, result.stderr || result.stdout);
   assert.equal(result.stderr, "");
@@ -43,6 +45,15 @@ try {
   writeFileSync(failed, JSON.stringify(sample));
   const regression = compare(installed, failed, 2);
   const recovery = compare(failed, installed, 0);
+  // A repeated failure has no new regression, but still blocks a strict release.
+  const persistent = compare(failed, failed, 0);
+  assert.equal(persistent.current.ok, false);
+  assert.equal(persistent.outcomes.overall.change, "unchanged");
+  assert.deepEqual(compare(failed, failed, 0, []), persistent);
+  for (const flags of [[currentFlag], [regressionFlag, currentFlag]]) {
+    assert.deepEqual(compare(failed, failed, 2, flags), persistent);
+    assert.deepEqual(compare(failed, installed, 0, flags), recovery);
+  }
   for (const [report, change] of [
     [regression, "regressed"],
     [recovery, "recovered"],
@@ -59,7 +70,7 @@ try {
     assert.equal(changed[0].change, change);
   }
   console.log(
-    "Packed CLI verified 21 unchanged checks, a regression and recovery.",
+    "Packed CLI verified 21 unchanged checks, regression, persistent failure and recovery under CI rules.",
   );
 } finally {
   rmSync(directory, { recursive: true, force: true });

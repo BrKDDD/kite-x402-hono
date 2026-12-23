@@ -72,6 +72,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const postBytes = Buffer.from(postBody, "utf8");
     const diagnosticPaths = ["/healthz", "/readyz", "/.well-known/x402"];
     const observedGetPaths = new Set<string>();
+    let echoRequests = 0;
     let postRequests = 0;
     let postPreserved = true;
     server = Bun.serve({
@@ -80,8 +81,11 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       fetch: async (request) => {
         const url = new URL(request.url);
         if (request.method === "GET") observedGetPaths.add(url.pathname);
-        if (url.pathname === "/v1/echo" && request.method !== "GET")
-          return new Response(null, { status: 405 });
+        if (url.pathname === "/v1/echo") {
+          echoRequests++;
+          if (request.method !== "GET")
+            return new Response(null, { status: 405 });
+        }
         if (url.pathname === "/v1/post-check") {
           postRequests++;
           const preserved =
@@ -146,26 +150,34 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       expectedPayTo: env.PAY_TO,
       timeoutMs: 2000,
     };
+    // Check each call so an extra request cannot hide a skipped one.
+    let before = echoRequests;
     const challenge = await checkPaymentChallenge(policy);
     record(
       "unpaid_challenge_matches",
-      challenge.ok && challenge.status === 402,
+      echoRequests === before + 1 && challenge.ok && challenge.status === 402,
     );
+    before = echoRequests;
     const wrongAmount = await checkPaymentChallenge({
       ...policy,
       expectedAmount: "1",
     });
     record(
       "wrong_amount_rejected",
-      !wrongAmount.ok && wrongAmount.code === "amount_mismatch",
+      echoRequests === before + 1 &&
+        !wrongAmount.ok &&
+        wrongAmount.code === "amount_mismatch",
     );
+    before = echoRequests;
     const wrongRecipient = await checkPaymentChallenge({
       ...policy,
       expectedPayTo: "0x0000000000000000000000000000000000000001",
     });
     record(
       "wrong_recipient_rejected",
-      !wrongRecipient.ok && wrongRecipient.code === "recipient_mismatch",
+      echoRequests === before + 1 &&
+        !wrongRecipient.ok &&
+        wrongRecipient.code === "recipient_mismatch",
     );
     const postPolicy = {
       ...policy,
@@ -210,11 +222,13 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const usage = "Usage: bun dist/local-acceptance.js [--json | --help]";
-  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+  const usage = "Usage: bun dist/local-acceptance.js [--json | --help | -h]";
+  if (
+    args.some((arg) => arg !== "--json" && arg !== "--help" && arg !== "-h")
+  ) {
     console.error(usage);
     process.exitCode = 1;
-  } else if (args.includes("--help")) {
+  } else if (args.includes("--help") || args.includes("-h")) {
     console.log(
       `${usage}\nRun unpaid Kite testnet diagnostics with a simulated facilitator.\n--json  Print the diagnostic results as JSON.`,
     );

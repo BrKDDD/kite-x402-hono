@@ -77,9 +77,14 @@ export class PaymentNonceReplayGuard {
   }
 
   private assertFiniteTime(now: number): void {
-    // 非法时钟不能把永不到期的在途锁误判为过期，或写入无法比较的期限。
-    if (!Number.isFinite(now))
-      throw new Error("Nonce guard time must be finite");
+    // 非法或超出安全数值范围的时钟不能把永不到期的在途锁误判为过期，
+    // 也不能让 at + consumedTtlMs 舍入回 at，导致消费后的 nonce 立即报告为可用。
+    if (
+      !Number.isFinite(now) ||
+      !Number.isSafeInteger(Math.trunc(now)) ||
+      !Number.isSafeInteger(Math.trunc(now + this.consumedTtlMs))
+    )
+      throw new Error("Nonce guard time must be finite and safe");
   }
 
   private observeTime(now: number): number {

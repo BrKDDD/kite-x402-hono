@@ -30,6 +30,7 @@ if (!/^\d+$/.test(rawDelay) || delayMs > 5000) {
 }
 
 const app = new Hono();
+app.get("/healthz", (c) => c.json({ ok: true }));
 if (delayMs > 0) {
   app.use("*", async (_, next) => {
     await Bun.sleep(delayMs);

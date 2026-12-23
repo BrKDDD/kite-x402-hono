@@ -36,6 +36,15 @@ function formatStatusChange(
   return `${resultLabel(change.before)} -> ${resultLabel(change.after)} (${change.change.toUpperCase()})`;
 }
 
+function escapeHumanCheckName(name: string): string {
+  return name
+    .replace(/\r\n/g, "\\r\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "\\n")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 export function formatAcceptanceComparison(
   baseline: { ok: boolean },
   current: { ok: boolean },
@@ -81,7 +90,7 @@ export function formatAcceptanceComparison(
         ? `${resultLabel(check.after.ok)} / ${check.after.reason}`
         : "absent";
       lines.push(
-        `- ${check.suite} / ${check.name}: ${check.change} (${before} -> ${after})`,
+        `- ${check.suite} / ${escapeHumanCheckName(check.name)}: ${check.change} (${before} -> ${after})`,
       );
     }
   }

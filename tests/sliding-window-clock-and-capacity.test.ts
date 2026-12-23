@@ -1,9 +1,25 @@
+/**
+ * Tests for `SlidingWindowLimiter` clock handling and capacity behavior.
+ *
+ * Covers:
+ * - Clock rollback (e.g. NTP step backwards) must not clear active windows or
+ *   grant a fresh quota, and recorded timestamps must stay ascending.
+ * - Expired keys are reclaimed via the expiry heap, matching a naive full-scan
+ *   reference implementation over mixed forward/backward clocks.
+ * - Capacity is configurable, defaults to 10_000, and fails closed for new keys
+ *   without evicting incumbents.
+ * - Rejected checks stay O(1)-ish as the live key set grows.
+ */
 import { expect, test } from "bun:test";
 import {
   SlidingWindowLimiter,
   type RateLimitResult,
 } from "../src/middleware/sliding-window-limiter.js";
 
+/**
+ * Runs `fn` with `Date.now` pinned to `now`, restoring the original afterwards.
+ * Used to make time-dependent limiter behavior deterministic.
+ */
 function runAt<T>(now: number, fn: () => T): T {
   const original = Date.now;
   Date.now = () => now;
@@ -14,10 +30,18 @@ function runAt<T>(now: number, fn: () => T): T {
   }
 }
 
+/**
+ * Reaches into the limiter to read its private `windows` map.
+ * Casting through `unknown` keeps the test honest about touching internals.
+ */
 function internalWindows(limiter: SlidingWindowLimiter): Map<string, number[]> {
   return (limiter as unknown as { windows: Map<string, number[]> }).windows;
 }
 
+/**
+ * Reaches into the limiter to read its private expiry heap entries.
+ * Used to assert that expired keys are actually removed from the heap.
+ */
 function internalExpiries(
   limiter: SlidingWindowLimiter,
 ): Array<{ key: string; expiresAt: number }> {

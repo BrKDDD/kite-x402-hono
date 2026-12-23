@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
+
+- Compare archived acceptance summaries in text or JSON. Use `--fail-on-regression` to detect new failures or `--require-current-pass` to block persistent failures as well.
+
+- Add gateway CLI version reporting and `--fail-on-warning` for offline configuration checks. Return `Retry-After: 60` on maintenance readiness responses.
+
+- Redact probe transport errors, validate receipt metadata before storage and release in-flight nonce reservations when a pre-settlement commit fails.
 
 - Add three POST-only HTTP diagnostic acceptance checks; summary schema 2 requires all 21 checks and rejects old inputs missing POST evidence.
 

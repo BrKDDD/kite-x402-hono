@@ -80,8 +80,9 @@ describe("Firewall policy validation and snapshot isolation", () => {
   });
 
   test("clearing or widening caller allowlist after createApp cannot disable whitelist mode", async () => {
-    const config = testConfig({ FIREWALL_ALLOWLIST: "192.0.2.1" });
-    const app = createApp(config);
+    const { app, config } = harness({
+      env: { FIREWALL_ALLOWLIST: "192.0.2.1" },
+    });
 
     expect((await requestWithPeer(app, "192.0.2.1")).status).toBe(402);
     expect((await requestWithPeer(app, "203.0.113.9")).status).toBe(403);
@@ -106,8 +107,7 @@ describe("Firewall policy validation and snapshot isolation", () => {
       403,
     );
 
-    const openConfig = testConfig();
-    const openApp = createApp(openConfig);
+    const { config: openConfig, app: openApp } = harness();
     openConfig.firewallBlocklist = ["192.0.2.1"];
 
     expect((await requestWithPeer(openApp, "192.0.2.1")).status).toBe(402);
