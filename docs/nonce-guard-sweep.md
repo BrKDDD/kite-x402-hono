@@ -83,7 +83,9 @@ pin the behaviour that throttling could otherwise regress.
 A scheduled sweep still walks the whole map when it runs, so the cost becomes
 `entries / sweepIntervalMs` rather than `entries` per payment; it is amortised, not
 eliminated. Expired entries may remain tracked for up to one interval, which is why
-both cap paths reclaim exactly instead of trusting the count.
+both cap paths reclaim exactly instead of trusting the count. That retention is
+bounded and harmless: no decision path reads a stale count, so an entry left in the
+map past its `expiresAt` can never be treated as live by `check()` or `acquire()`.
 
 An in-flight lease keeps `expiresAt` at infinity and is never reclaimed by time, as
 documented for `inFlightTtlMs`; a caller that neither commits nor releases it holds
