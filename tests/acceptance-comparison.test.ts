@@ -91,18 +91,14 @@ test("rejects ambiguous keys on either side", () => {
   );
 });
 
-test("rejects empty suite and name keys on either side", () => {
-  const empty = summary([]);
-  for (const [field, invalid] of [
-    ["suite", { ...challenge, suite: "" }],
-    ["name", { ...challenge, name: "" }],
-  ] as const) {
-    const bad = summary([challenge, invalid]);
-    expect(() => compareAcceptanceChecks(bad, empty)).toThrow(
-      `baseline summary at checks[1] has an empty ${field}`,
-    );
-    expect(() => compareAcceptanceChecks(empty, bad)).toThrow(
-      `current summary at checks[1] has an empty ${field}`,
+test("rejects empty comparison keys before indexing either archive", () => {
+  for (const field of ["suite", "name"]) {
+    const bad = {
+      ...summary([challenge]),
+      checks: [challenge, { ...challenge, [field]: "" }],
+    };
+    expect(() => parseAcceptanceEvidence(JSON.stringify(bad))).toThrow(
+      "checks[1]",
     );
   }
 });

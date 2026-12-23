@@ -49,9 +49,10 @@ export async function verifyHmacSignature(
     return { isValid: false, error: "Invalid signature parameters" };
   let message = payload;
   if (timestampHeader !== undefined) {
+    if (typeof timestampHeader !== "string")
+      return { isValid: false, error: "Invalid or expired timestamp" };
     const timestamp = Number(timestampHeader);
     if (
-      typeof timestampHeader !== "string" ||
       !/^\d+$/.test(timestampHeader) ||
       !Number.isSafeInteger(timestamp) ||
       Math.abs(Date.now() - timestamp) > maxToleranceMs

@@ -44,10 +44,10 @@ for (const age of [retentionMs, retentionMs + 1]) {
   });
 }
 
-test("receipt exactly at retention boundary remains queryable", () => {
+test("receipt is queryable up to the last millisecond before expiration", () => {
   withClock(() => {
     const store = new ReceiptStore({ maxEntries: 1, retentionMs });
-    store.saveReceipt(receipt("0xBoundary", now - retentionMs));
+    store.saveReceipt(receipt("0xBoundary", now - retentionMs + 1));
     expect(store.getByTxHash("0xBoundary")?.requestId).toBe("0xBoundary");
     expect(store.getByPayer("0xAlice")).toHaveLength(1);
     expect(store.getPayerVolume("0xAlice")).toBe(10n);

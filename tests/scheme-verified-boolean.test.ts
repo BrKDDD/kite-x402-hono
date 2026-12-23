@@ -28,7 +28,7 @@ function makeValidatorApp(options: {
   return app;
 }
 
-test.each(["false", "true", 1, {}, []]) (
+test.each(["false", "true", 1, {}, []])(
   "required verification rejects a non-boolean flag %j",
   async (flag) => {
     const app = makeValidatorApp({

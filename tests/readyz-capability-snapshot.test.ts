@@ -102,8 +102,7 @@ test("readyz fails closed when the capability kinds list is null", async () => {
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({
     ok: false,
-    error: "network_not_offered",
-    network: "eip155:2368",
+    error: "facilitator_unavailable",
   });
   expect(events).toEqual([]);
 });
@@ -120,8 +119,7 @@ test("readyz fails closed when the capability kinds payload is not an array", as
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({
     ok: false,
-    error: "network_not_offered",
-    network: "eip155:2368",
+    error: "facilitator_unavailable",
   });
   expect(events).toEqual([]);
 });

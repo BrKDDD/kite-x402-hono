@@ -64,9 +64,23 @@ test("non-string timestamp headers are not coerced into freshness evidence", asy
   const signature = createHmac("sha256", secret)
     .update(`${timestamp}.{}`)
     .digest("hex");
-  for (const header of [Number(timestamp), { toString: () => timestamp }]) {
+  for (const header of [
+    Number(timestamp),
+    { toString: () => timestamp },
+    Symbol("time"),
+    {
+      valueOf() {
+        throw new Error("unexpected conversion");
+      },
+    },
+  ]) {
     expect(
-      await verifyHmacSignature("{}", secret, signature, header as string),
+      await verifyHmacSignature(
+        "{}",
+        secret,
+        signature,
+        header as unknown as string,
+      ),
     ).toEqual({
       isValid: false,
       error: "Invalid or expired timestamp",

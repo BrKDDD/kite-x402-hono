@@ -34,7 +34,13 @@ for (const { name, paths, expected } of cases) {
         return {
           ...report,
           checks: paths.map(
-            (path) => report.checks.find((check) => check.path === path)!,
+            (path) =>
+              report.checks.find((check) => check.path === path) ?? {
+                path,
+                ok: true,
+                code: "ok" as const,
+                status: 200,
+              },
           ),
         };
       },

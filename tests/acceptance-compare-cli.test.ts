@@ -372,6 +372,7 @@ test("compare help succeeds and an incomplete invocation fails", () => {
   expect(help.stdout).toContain("BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON");
   expect(help.stdout).toContain("--json");
   expect(help.stdout).toContain("--require-current-pass");
+  expect(help.stdout).toContain("-h");
   expect(help.stderr).toBe("");
   expect(runCompare(tmpdir(), "baseline.json").code).toBe(1);
 });

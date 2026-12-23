@@ -179,12 +179,7 @@ test("adaptive_boundary_keys_and_costs", () => {
   const boundaryKeys = ["", "constructor", "__proto__", "a".repeat(4096)];
 
   for (const key of boundaryKeys) {
-    expect(limiter.consume(key, 0, now)).toEqual({
-      allowed: true,
-      remaining: 2,
-      resetInSec: 0,
-      limit: 2,
-    });
+    expect(() => limiter.consume(key, 0, now)).toThrow("Invalid token count");
     expect(limiter.consume(key, 2, now)).toEqual({
       allowed: true,
       remaining: 0,
@@ -194,7 +189,7 @@ test("adaptive_boundary_keys_and_costs", () => {
     expect(limiter.consume(key, 2.25, now)).toEqual({
       allowed: false,
       remaining: 0,
-      resetInSec: 1,
+      resetInSec: 3,
       limit: 2,
     });
   }

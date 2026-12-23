@@ -60,19 +60,17 @@ test("logging failures do not escape the error handler", async () => {
   expect((await app.request("/fail")).status).toBe(500);
 });
 
-test("non-Error throws are normalized without leaking thrown values", async () => {
+test("the logger does not expose a non-Error value passed to the handler", async () => {
   const logs: string[] = [];
   const app = new Hono();
-  app.onError(
-    structuredErrorLogger({
-      includeStack: true,
-      sink: (line) => logs.push(line),
-    }),
-  );
-  app.get("/throw-string", async () => {
-    await Promise.resolve();
-    throw "secret-string-value";
+  const handler = structuredErrorLogger({
+    includeStack: true,
+    sink: (line) => logs.push(line),
   });
+  // Hono only dispatches Error instances to onError.
+  app.get("/throw-string", (c) =>
+    handler("secret-string-value" as unknown as Error, c),
+  );
   const response = await app.request("/throw-string", {
     headers: { "x-request-id": "client-456" },
   });

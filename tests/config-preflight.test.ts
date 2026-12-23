@@ -12,6 +12,14 @@ const valid = {
   KITE_NETWORK: "testnet",
 };
 
+test("a nonnumeric port produces a PORT diagnostic", () => {
+  const report = checkConfig({ ...valid, PORT: "abc" });
+  expect(report.ok).toBe(false);
+  expect(report.scope).toBe("configuration-only");
+  expect(report.errors.map((error) => error.field)).toEqual(["PORT"]);
+  expect(formatConfigPreflight(report)).toContain("ERROR PORT:");
+});
+
 test("preflight aggregates errors without echoing input or credentials", () => {
   const input = {
     ...valid,
