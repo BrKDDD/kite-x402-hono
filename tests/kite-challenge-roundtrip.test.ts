@@ -72,3 +72,37 @@ test("equal atomic quotes from opposite Kite networks remain distinguishable on 
     expect(events).toEqual([]);
   }
 });
+
+// Two deployments can advertise the same route, chain and price during a
+// recipient rotation. Challenge state must stay local to each app instance.
+test("interleaved SDK challenges isolate old and new recipients during rotation", async () => {
+  const next = "0x" + "ab".repeat(20);
+  const previous = harness();
+  const replacement = harness({ env: { PAY_TO: next } });
+  const inspect = (gateway: typeof previous, expectedPayTo: string) =>
+    checkPaymentChallenge(
+      {
+        url: "https://gateway.example/v1/echo",
+        expectedNetwork: "testnet",
+        expectedAmount: "1000000000000000",
+        expectedPayTo,
+      },
+      async (url, init) => gateway.app.fetch(new Request(url, init)),
+    );
+
+  const results = await Promise.all([
+    inspect(previous, PAY_TO),
+    inspect(replacement, PAY_TO),
+    inspect(previous, next),
+    inspect(replacement, "0x" + "AB".repeat(20)),
+  ]);
+  expect(results.map((result) => result.code)).toEqual([
+    "ok",
+    "recipient_mismatch",
+    "recipient_mismatch",
+    "ok",
+  ]);
+  for (const result of results) expect(result.status).toBe(402);
+  expect(previous.events).toEqual([]);
+  expect(replacement.events).toEqual([]);
+});
