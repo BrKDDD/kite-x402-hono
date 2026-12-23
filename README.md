@@ -450,6 +450,8 @@ When preparation or delivery throws, `WebhookDispatcher.dispatch()` reads an
 `Error` message once. If the thrown value cannot be inspected or has no usable
 message, the result is `{ success: false, error: "Failed to dispatch webhook" }`.
 
+The optional `verifyHmacSignature(payload, secret, signatureHex, timestampHeader?, maxToleranceMs?)` helper requires well-formed string parameters. Non-string or ill-formed UTF-16 payloads, secrets, signature hex and timestamp headers return the existing fixed invalid result instead of throwing or authenticating distinct strings that encode to the same UTF-8 bytes. Well-formed Unicode inputs, signed bytes and timestamp/signature rules remain unchanged.
+
 The optional `shouldCompress(contentLength, mimeType)` helper only accepts a
 finite numeric length of at least 1024 bytes and a string media type. Non-finite
 or non-numeric lengths such as `NaN`, `Infinity`, `undefined`, numeric strings
