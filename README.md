@@ -29,8 +29,10 @@ The example listens on loopback port 8081 by default. If it is busy, start it
 with `EXAMPLE_UPSTREAM_PORT=8082 bun run example` and set `UPSTREAM_URL=http://127.0.0.1:8082`
 in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
 copy the URL the example prints into `UPSTREAM_URL`.
-Run `bun run example --help` to see the available port settings. Send `GET /healthz` directly to the example's loopback URL to check availability.
+Run `bun run example --help` to see the available settings. Send `GET /healthz` directly to the example's loopback URL to check availability.
 Use `GET /fail` or `POST /fail` on the local example upstream to simulate a 503 response.
+To simulate a slow response, start the example with `EXAMPLE_UPSTREAM_DELAY_MS=2000 bun run example`.
+For a local timeout test, set the proxy's `UPSTREAM_TIMEOUT_MS` below that delay.
 
 In another terminal in the same directory:
 

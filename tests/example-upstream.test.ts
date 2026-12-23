@@ -11,7 +11,11 @@ test.each(["--help", "-h"])(
     const result = Bun.spawnSync(
       [process.execPath, "--no-env-file", example, flag],
       {
-        env: { ...process.env, EXAMPLE_UPSTREAM_PORT: "invalid" },
+        env: {
+          ...process.env,
+          EXAMPLE_UPSTREAM_PORT: "invalid",
+          EXAMPLE_UPSTREAM_DELAY_MS: "invalid",
+        },
         stdout: "pipe",
         stderr: "pipe",
         timeout: 3000,
@@ -20,6 +24,7 @@ test.each(["--help", "-h"])(
     expect(result.exitCode).toBe(0);
     expect(result.stderr.toString()).toBe("");
     expect(result.stdout.toString()).toContain("EXAMPLE_UPSTREAM_PORT");
+    expect(result.stdout.toString()).toContain("EXAMPLE_UPSTREAM_DELAY_MS");
     expect(result.stdout.toString()).toContain("127.0.0.1");
     expect(result.stdout.toString()).not.toContain("Example upstream:");
   },
@@ -41,9 +46,14 @@ test("example rejects unexpected flags before starting", () => {
 });
 
 test("two example servers can run on independently assigned loopback ports", async () => {
-  const servers = Array.from({ length: 2 }, () =>
+  const delays = [0, 100];
+  const servers = delays.map((delay) =>
     Bun.spawn([process.execPath, "--no-env-file", example], {
-      env: { ...process.env, EXAMPLE_UPSTREAM_PORT: "0" },
+      env: {
+        ...process.env,
+        EXAMPLE_UPSTREAM_PORT: "0",
+        EXAMPLE_UPSTREAM_DELAY_MS: String(delay),
+      },
       stdout: "pipe",
       stderr: "pipe",
       timeout: 3000,
@@ -70,17 +80,21 @@ test("two example servers can run on independently assigned loopback ports", asy
       }),
     );
     expect(new Set(urls.map((url) => url.port)).size).toBe(2);
-    for (const url of urls) {
+    for (const [index, url] of urls.entries()) {
       expect(url.hostname).toBe("127.0.0.1");
       const health = await fetch(new URL("/healthz", url), {
         signal: AbortSignal.timeout(1000),
       });
       expect(health.status).toBe(200);
       expect(await health.json()).toEqual({ ok: true });
+      const start = performance.now();
       const response = await fetch(new URL("/echo?message=hello", url), {
         signal: AbortSignal.timeout(1000),
       });
       expect(response.status).toBe(200);
+      expect(performance.now() - start).toBeGreaterThanOrEqual(
+        delays[index]! - 5,
+      );
       expect(await response.json()).toEqual({
         message: "hello",
         method: "GET",
@@ -101,6 +115,27 @@ test("two example servers can run on independently assigned loopback ports", asy
     await Promise.all(servers.map((server) => server.exited));
   }
 });
+
+test.each(["5001", "-1", "1.5", ""])(
+  "example rejects invalid response delay %j before listening",
+  (delay) => {
+    const result = Bun.spawnSync([process.execPath, "--no-env-file", example], {
+      env: {
+        ...process.env,
+        EXAMPLE_UPSTREAM_PORT: "0",
+        EXAMPLE_UPSTREAM_DELAY_MS: delay,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 2000,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toContain(
+      "EXAMPLE_UPSTREAM_DELAY_MS must be an integer from 0 to 5000.",
+    );
+  },
+);
 
 test.each(["65536", "-1", "1.5", ""])(
   "example rejects invalid port %j before listening",
