@@ -21,6 +21,17 @@ test.each([
   expect(shouldCompress(2048, mediaType)).toBe(false);
 });
 
+test.each([
+  "",
+  "   ",
+  "; charset=utf-8",
+  "application/",
+  "/json",
+  "application",
+])("does not compress malformed or empty media type %j", (mediaType) => {
+  expect(shouldCompress(2048, mediaType)).toBe(false);
+});
+
 test("omitted media type retains the JSON default", () => {
   expect(shouldCompress(1024)).toBe(true);
 });

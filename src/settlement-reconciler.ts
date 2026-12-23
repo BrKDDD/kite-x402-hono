@@ -101,9 +101,21 @@ export class SettlementReconciler {
       throw new Error("Missing transaction hash in settlement receipt");
     }
 
+    // 去重键是 txHash.toLowerCase()，首尾空白不会被忽略：同一笔结算带上空格
+    // 会被当作另一笔交易再次计入总额。与 network 一致，拒绝空白或未修剪的值。
+    if (!snapshot.txHash.trim() || snapshot.txHash.trim() !== snapshot.txHash)
+      throw new Error("Invalid transaction hash in settlement receipt");
+
     if (typeof snapshot.payer !== "string")
       throw new Error("Invalid settlement payer");
+    // 付款人按 toLowerCase() 建索引；未修剪的付款人会拆分同一付款人的记录，
+    // 并虚增 uniquePayersCount。空字符串付款人沿用既有行为继续接受。
+    if (snapshot.payer.trim() !== snapshot.payer)
+      throw new Error("Invalid settlement payer");
     if (typeof snapshot.payTo !== "string")
+      throw new Error("Invalid settlement recipient");
+    // 与付款人一致，空字符串收款人仍被接受，只拒绝首尾空白。
+    if (snapshot.payTo.trim() !== snapshot.payTo)
       throw new Error("Invalid settlement recipient");
 
     if (

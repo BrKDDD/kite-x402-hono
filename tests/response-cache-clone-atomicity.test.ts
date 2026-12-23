@@ -98,3 +98,15 @@ test("a stored entry is detached from caller-owned objects after a valid write",
   expect(retained?.status as unknown).toEqual({ code: 200 });
   expect(retained?.body).toBe("body");
 });
+
+test("a non-cloneable header value is rejected instead of silently stored", () => {
+  const cache = new ResponseCacheStore({ defaultTtlSeconds: 60 });
+  cache.set("paid", "original-body", 200, safeHeaders());
+
+  expectCloneFailure(() => cache.set("paid", "poison", 200, poisonHeaders()));
+
+  const retained = cache.get("paid");
+  expect(retained?.body).toBe("original-body");
+  expect(retained?.status).toBe(200);
+  expect(retained?.headers["content-type"]).toBe("application/json");
+});

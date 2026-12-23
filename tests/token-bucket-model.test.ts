@@ -132,3 +132,100 @@ test("token_debt_model_seed_3735928559", () => tokenTrace(3735928559));
 test("adaptive_debt_model_seed_17", () => adaptiveTrace(17));
 test("adaptive_debt_model_seed_439041101", () => adaptiveTrace(439041101));
 test("adaptive_debt_model_seed_3735928559", () => adaptiveTrace(3735928559));
+
+// 边界键与特殊成本不应破坏限流器的状态隔离或计数语义。
+test("token_bucket_boundary_keys_and_costs", () => {
+  const limiter = new TokenBucketRateLimiter({ rps: 1, burst: 2 });
+  const now = 2_000_000;
+  const boundaryKeys = ["", "constructor", "__proto__", "a".repeat(4096)];
+
+  for (const key of boundaryKeys) {
+    expect(limiter.consume(key, now)).toEqual({
+      allowed: true,
+      remaining: 1,
+      resetSeconds: 1,
+      limit: 1,
+    });
+    expect(limiter.consume(key, now)).toEqual({
+      allowed: true,
+      remaining: 0,
+      resetSeconds: 2,
+      limit: 1,
+    });
+    expect(limiter.consume(key, now)).toEqual({
+      allowed: false,
+      remaining: 0,
+      resetSeconds: 1,
+      limit: 1,
+    });
+  }
+
+  limiter.reset("constructor");
+  expect(limiter.consume("constructor", now)).toEqual({
+    allowed: true,
+    remaining: 1,
+    resetSeconds: 1,
+    limit: 1,
+  });
+});
+
+test("adaptive_boundary_keys_and_costs", () => {
+  const limiter = new AdaptiveRateLimiter({
+    capacity: 2,
+    refillRatePerSec: 1,
+    cleanupIntervalMs: 500,
+  });
+  const now = 3_000_000;
+  const boundaryKeys = ["", "constructor", "__proto__", "a".repeat(4096)];
+
+  for (const key of boundaryKeys) {
+    expect(() => limiter.consume(key, 0, now)).toThrow("Invalid token count");
+    expect(limiter.consume(key, 2, now)).toEqual({
+      allowed: true,
+      remaining: 0,
+      resetInSec: 2,
+      limit: 2,
+    });
+    expect(limiter.consume(key, 2.25, now)).toEqual({
+      allowed: false,
+      remaining: 0,
+      resetInSec: 3,
+      limit: 2,
+    });
+  }
+
+  limiter.reset("__proto__");
+  expect(limiter.consume("__proto__", 1, now)).toEqual({
+    allowed: true,
+    remaining: 1,
+    resetInSec: 1,
+    limit: 2,
+  });
+});
+
+test("invalid_costs_are_rejected_without_mutating_state", () => {
+  const tokenLimiter = new TokenBucketRateLimiter({ rps: 1, burst: 1 });
+  const adaptiveLimiter = new AdaptiveRateLimiter({
+    capacity: 1,
+    refillRatePerSec: 1,
+    cleanupIntervalMs: 500,
+  });
+  const now = 4_000_000;
+
+  for (const cost of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => adaptiveLimiter.consume("alice", cost, now)).toThrow();
+  }
+
+  expect(adaptiveLimiter.consume("alice", 1, now)).toEqual({
+    allowed: true,
+    remaining: 0,
+    resetInSec: 1,
+    limit: 1,
+  });
+  expect(tokenLimiter.consume("alice", now)).toEqual({
+    allowed: true,
+    remaining: 0,
+    resetSeconds: 1,
+    limit: 1,
+  });
+});

@@ -265,6 +265,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 可选的 `WebhookDispatcher.dispatch()` 在准备或发送通知时遇到异常，只读取一次 `Error` 的消息。无法检查异常或没有可用消息时，返回 `{ success: false, error: "Failed to dispatch webhook" }`。通知失败不能证明结算失败，也不能作为再次付款的依据。
 
+可选的 `verifyHmacSignature(payload, secret, signatureHex, timestampHeader?, maxToleranceMs?)` 要求参数为格式良好的字符串。非字符串或格式错误的 UTF-16 负载、密钥、签名十六进制值与时间戳头会返回原有的固定无效结果，不再抛出异常，也不会让编码为相同 UTF-8 字节的不同字符串互相通过验证。格式良好的 Unicode 输入、签名字节与时间戳/签名规则保持不变。
+
 可选的 `TrafficShaper` 在排队时间达到 `queueTimeoutMs` 时拒绝执行该任务，即使定时器回调延迟也会在出队时检查。超时仅适用于等待执行名额的阶段，设为 `0` 可禁用。
 
 可选组件 `PrometheusMetricsExporter` 的 `incPaymentSettled` 方法要求成功和失败结算均传入非负 `bigint` 金额。金额无效时，方法会在更新任何指标前抛出异常。
@@ -294,7 +296,7 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 `SettlementReconciler.query()` 对 `payer`、`success` 和 `limit` 过滤字段各只读取一次，校验与过滤使用同一份观测值，避免有状态 getter 在校验后改变查询结果。
 
-`SettlementReconciler.record()` 还要求 `txHash`、`payer`、`payTo` 和 `network` 为原始字符串。JavaScript 调用方传入数字、对象或包装 `String` 时，原先会在 `toLowerCase()`/`trim()` 处抛出 `TypeError`，或把非原始标识写入索引；现在会在网络绑定、去重或容量淘汰之前以校验 `Error` 拒绝。构造函数显式传入的 `network` 同样必须是非空且无首尾空白的原始字符串：非原始值、空字符串或未修剪的值会以 `Error("Invalid settlement network")` 拒绝，而不会在 `trim()` 处抛出 `TypeError`，包装 `String` 也不会被存成网络绑定。省略 `network` 时仍由第一条被接受的回执完成绑定。`txHash` 为 `null` 或缺失时仍沿用原有的 “Missing transaction hash” 提示。`getByTxHash()` 和 `getByPayer()` 对非字符串查询返回未命中；`query()` 会拒绝非字符串（`null` 除外）的 `payer` 过滤条件，而不是静默返回全部保留回执。此外，`record()` 对 `null` 或非对象回执以 `Error("Invalid settlement receipt")` 拒绝，而不是抛出 `TypeError`；提供的 `errorReason` 若不是原始字符串，则以 `Error("Invalid settlement error reason")` 拒绝，且该字段只读取一次。`query()` 对 `null` 或非对象过滤条件以 `Error("Invalid settlement query")` 拒绝；提供的 `success` 过滤值若不是布尔值（如 `"true"`、`1`、`null` 或包装 `Boolean`），则以 `Error("Invalid query success filter")` 拒绝，而不是静默返回空结果。
+`SettlementReconciler.record()` 还要求 `txHash`、`payer`、`payTo` 和 `network` 为原始字符串。JavaScript 调用方传入数字、对象或包装 `String` 时，原先会在 `toLowerCase()`/`trim()` 处抛出 `TypeError`，或把非原始标识写入索引；现在会在网络绑定、去重或容量淘汰之前以校验 `Error` 拒绝。构造函数显式传入的 `network` 同样必须是非空且无首尾空白的原始字符串：非原始值、空字符串或未修剪的值会以 `Error("Invalid settlement network")` 拒绝，而不会在 `trim()` 处抛出 `TypeError`，包装 `String` 也不会被存成网络绑定。省略 `network` 时仍由第一条被接受的回执完成绑定。`txHash` 为 `null` 或缺失时仍沿用原有的 “Missing transaction hash” 提示。`getByTxHash()` 和 `getByPayer()` 对非字符串查询返回未命中；`query()` 会拒绝非字符串（`null` 除外）的 `payer` 过滤条件，而不是静默返回全部保留回执。此外，`record()` 对 `null` 或非对象回执以 `Error("Invalid settlement receipt")` 拒绝，而不是抛出 `TypeError`；提供的 `errorReason` 若不是原始字符串，则以 `Error("Invalid settlement error reason")` 拒绝，且该字段只读取一次。`query()` 对 `null` 或非对象过滤条件以 `Error("Invalid settlement query")` 拒绝；提供的 `success` 过滤值若不是布尔值（如 `"true"`、`1`、`null` 或包装 `Boolean`），则以 `Error("Invalid query success filter")` 拒绝，而不是静默返回空结果。此外，`record()` 会拒绝带有首尾空白的 `txHash`、`payer` 和 `payTo`，规则与 `network` 一致：去重和付款人索引只做大小写折叠，带空白的同一交易原先会被当作另一笔结算重复计入 `totalSettledAmount`，带空白的付款人则会拆分同一付款人的记录并虚增 `uniquePayersCount`。仅含空白的 `txHash` 以 `Error("Invalid transaction hash in settlement receipt")` 拒绝，空或缺失的 `txHash` 仍提示 “Missing transaction hash”；空字符串的 `payer` 和 `payTo` 仍被接受。
 
 `corsAllowlistValidator({ allowedDomains, credentials: false })` 需要显式接入并替换其他 CORS 中间件。字符串匹配完整 HTTP(S) origin，正则必须匹配整个 origin；凭证需要显式开启。仅合法浏览器预检返回 204，拒绝的预检返回 403，普通 OPTIONS 继续进入支付处理。支持 Payment-Signature、Idempotency-Key 并暴露支付响应头。CORS 不提供身份认证。两项工具均不会由 createApp 自动启用。
 
@@ -310,6 +312,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 维护模式下，`/healthz` 仍返回 200，可用于存活探测。`/readyz` 和 `/v1/*` 返回 503，并附带 `Retry-After: 60` 和 `Cache-Control: no-store`。负载均衡器可用 `/readyz` 决定是否继续分流请求。
 
 当 `MAINTENANCE_MODE` 的值无法识别、启动后仍会接收请求时，离线预检会给出警告。使用 `true` 或 `1` 启用维护排空，使用 `false` 或 `0` 显式关闭。
+
+如果 `UPSTREAM_AUTH_HEADER` 指定了自定义头，而 `UPSTREAM_AUTH_VALUE` 未设置或为空白，预检会提示网关将移除调用方的同名头，且不会补入服务端凭据。此配置仍可启动，使用 `--fail-on-warning` 时预检退出码为 2。默认的 `Authorization` 头不会单独触发这条警告。
 
 `LOG_FORMAT` 或 `LOG_ENABLED` 设为不支持的值时，预检会提示启动时分别使用 JSON
 格式或保持访问日志开启。这两条警告不会阻止启动，仅在使用 `--fail-on-warning` 时影响预检退出码。
@@ -335,7 +339,7 @@ bun dist/cli.js --probe-service https://your-gateway.example --network mainnet -
 
 请求失败时，快照中的 `error` 仅使用固定诊断文本 `Probe request failed`，不会包含原始传输异常或 URL 详情。
 
-三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。库调用 `probeService({ origin, expectedNetwork, timeoutMs })` 可设置 1–300000 毫秒超时。即使注入的 fetch 忽略取消信号，调用方的等待时间仍受该截止时间限制。探测器会尝试取消迟到的响应体，底层 I/O 的终止和资源释放由传输实现负责。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
+三个 GET 并发执行，不发送凭证、不跟随重定向；每个接口默认 5 秒截止时间（含响应体），响应最多 64 KiB。就绪接口可能在网关自身支付服务超时前先被探测工具判为超时。命令行可用 `--timeout-ms` 设置 1–300000 毫秒的整数超时。库调用可向 `probeService({ origin, expectedNetwork, timeoutMs })` 传入 `timeoutMs`。即使注入的 fetch 忽略取消信号，调用方的等待时间仍受该截止时间限制。探测器会尝试取消迟到的响应体，底层 I/O 的终止和资源释放由传输实现负责。报告不保存原始响应体、URL、远端异常消息或密钥。仅 localhost 开发允许 HTTP，其他目标要求 HTTPS。
 
 探测通过只说明诊断接口的报告符合预期，不调用付费接口，不证明上游可用、钱包所有权或真实支付成功，也不将价格和收款地址与商户策略比对。目标地址必须由操作人员控制，不应将任意 URL 探测暴露为公共接口。请求可能被网关记入日志，就绪检查会触发网关查询支付服务。
 
@@ -359,7 +363,7 @@ timeoutMs?, signal? })` 和 `formatPaymentChallenge(report)`。检查 HTTP 402�
 通过不代表钱包能签名或 facilitator 能完成结算。
 
 默认只发起一次不带凭证或支付签名的 GET，不跟随重定向。除本机 HTTP 外要求 HTTPS；
-默认请求超时 5 秒，库参数允许 1–300000 毫秒。编码后头部上限 64 KiB、选项上限 100，
+默认请求超时 5 秒，可通过 `--timeout-ms` 或库参数 `timeoutMs` 设置 1–300000 毫秒。编码后头部上限 64 KiB、选项上限 100，
 无需读取响应体，报告不回显远端原文或 URL。目标 URL 不应包含秘密。此工具用于运维，
 不要包装成对公众开放的任意 URL 探测服务。CLI 默认 GET，可显式选择 POST，不进行付款、上游交付或链上结算。
 
@@ -430,6 +434,7 @@ CI 归档 Markdown 摘要；成功退出 0，失败退出 1。
 比较两份已保存的 schema 2 摘要。默认输出简明的人类可读结果；添加 `--json`
 可输出机器可读的前后报告、套件状态和逐项变化。退出码 0 表示比较完成。
 请检查当前报告结果判断最新验收是否通过。输入无效或无法读取时退出码为 1。
+人类可读输出会转义变更检查名中的换行分隔符与其他 C0/C1 控制字符，`--json` 则保留原始名称。
 
 [验收排查指南](docs/acceptance-troubleshooting.md)包含失败原因、生成归档的命令、比较示例和退出码。
 

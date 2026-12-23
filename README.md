@@ -450,6 +450,8 @@ When preparation or delivery throws, `WebhookDispatcher.dispatch()` reads an
 `Error` message once. If the thrown value cannot be inspected or has no usable
 message, the result is `{ success: false, error: "Failed to dispatch webhook" }`.
 
+The optional `verifyHmacSignature(payload, secret, signatureHex, timestampHeader?, maxToleranceMs?)` helper requires well-formed string parameters. Non-string or ill-formed UTF-16 payloads, secrets, signature hex and timestamp headers return the existing fixed invalid result instead of throwing or authenticating distinct strings that encode to the same UTF-8 bytes. Well-formed Unicode inputs, signed bytes and timestamp/signature rules remain unchanged.
+
 The optional `shouldCompress(contentLength, mimeType)` helper only accepts a
 finite numeric length of at least 1024 bytes and a string media type. Non-finite
 or non-numeric lengths such as `NaN`, `Infinity`, `undefined`, numeric strings
@@ -532,6 +534,16 @@ and a provided `success` filter that is not a boolean (such as `"true"`, `1`,
 `null` or a boxed `Boolean`) with `Error("Invalid query success filter")`
 instead of silently returning no receipts.
 
+`SettlementReconciler.record()` also rejects `txHash`, `payer` and `payTo` values
+with leading or trailing whitespace, using the same rule already applied to
+`network`. Deduplication and payer indexing only fold case, so a padded replay of
+a recorded `txHash` used to be retained as a separate settlement and inflate
+`totalSettledAmount`, while a padded `payer` split one payer's history and
+inflated `uniquePayersCount`. A whitespace-only `txHash` is now rejected with
+`Error("Invalid transaction hash in settlement receipt")`; an empty or missing
+`txHash` keeps the "Missing transaction hash" message. Empty `payer` and `payTo`
+strings remain accepted, and identifiers with internal spaces are unchanged.
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
 
 ### Optional receipt archive amount bounds
@@ -559,6 +571,8 @@ The check reuses `loadConfig`, aggregates errors across required and optional va
 
 Offline preflight warns when an unrecognized `MAINTENANCE_MODE` value leaves draining disabled. Use `true` or `1` to enable draining, or `false` or `0` to explicitly disable it.
 
+Preflight also warns if `UPSTREAM_AUTH_HEADER` names a custom header and `UPSTREAM_AUTH_VALUE` is blank or unset. The gateway strips the caller's value and supplies no replacement credential. This configuration still starts, but `--fail-on-warning` exits with code 2. The default `Authorization` header alone triggers no warning.
+
 If `LOG_FORMAT` or `LOG_ENABLED` is set to an unsupported value, preflight warns
 that startup will use JSON format or leave access logging enabled, respectively.
 These warnings do not stop startup. In preflight they affect the exit code only with `--fail-on-warning`.
@@ -582,7 +596,7 @@ Unlike generic `ReadinessProbe`, which checks transport status for arbitrary tar
 
 For the optional library class `ReadinessProbe`, `check(true)` bypasses a cached snapshot. Concurrent callers share a running probe, including a refresh started while another caller reads the cache.
 
-Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Library callers can use `probeService({ origin, expectedNetwork, timeoutMs })` with a 1–300000 ms timeout, and `formatServiceProbe(report)`. The deadline bounds the caller’s wait even if an injected fetch ignores its abort signal. The probe attempts to cancel a late response body. The transport is responsible for stopping the underlying I/O and releasing its resources. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
+Requests are concurrent, unauthenticated GETs with redirects disabled, a 5-second per-endpoint deadline (including body) and 64 KiB response limit. A slow `/readyz` can time out even while the gateway's longer facilitator deadline is still running. Set `--timeout-ms` to an integer from 1 to 300000 to adjust the deadline. Library callers can pass `timeoutMs` to `probeService({ origin, expectedNetwork, timeoutMs })`. The deadline bounds the caller’s wait even if an injected fetch ignores its abort signal. The probe attempts to cancel a late response body. The transport is responsible for stopping the underlying I/O and releasing its resources. Reports omit raw bodies, URLs, server error messages and credentials. HTTP is allowed only for localhost development; production targets use HTTPS without paths, credentials, queries or fragments.
 
 When discovery supplies `pricing.usd`, the probe parses it with this wrapper's
 price rules and checks that it represents the same quantity as `atomicAmount`
@@ -629,7 +643,7 @@ settle the offer.
 
 By default the checker makes one GET without credentials, payment signatures or redirects.
 HTTPS is required except localhost HTTP; the default request deadline is 5 seconds
-(configurable 1–300000 ms via the library). It bounds the encoded header to 64 KiB
+(configurable from 1 to 300000 ms via `--timeout-ms` or the library parameter `timeoutMs`). It bounds the encoded header to 64 KiB
 and alternatives to 100, cancels the unused body, and reports fixed codes without
 remote content or URLs. Keep target URLs free of secrets and use this as an
 operator tool, not a public arbitrary-URL endpoint. The CLI defaults to GET and supports explicit POST;
@@ -738,6 +752,8 @@ The command prints a concise human-readable summary by default. Add `--json`
 for machine-readable baseline and current results, suite outcomes and per-check
 changes. Exit 0 means the comparison completed. Inspect the current result to
 determine whether the latest run passed. Invalid or unreadable inputs exit 1.
+Human-readable changed check names escape line separators and remaining C0/C1
+control characters, while `--json` preserves the original names.
 
 Saved reports passed to `--from-reports` may use UTF-8 with or without a leading byte order mark (BOM).
 

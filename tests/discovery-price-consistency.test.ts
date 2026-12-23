@@ -134,6 +134,20 @@ test("discovery price rejects malformed supplied USD text", async () => {
   );
 });
 
+test("discovery price rejects whitespace-only supplied USD text", async () => {
+  const invalid = ["", " ", "   ", "\t", "\n", " \t\n "];
+  const reports = await Promise.all(
+    invalid.map((usd) =>
+      inspect("testnet", (body) => {
+        body.pricing.usd = usd;
+      }),
+    ),
+  );
+  expect(reports.map((report) => report.checks[2]?.code)).toEqual(
+    invalid.map(() => "invalid_response"),
+  );
+});
+
 test("discovery price rejects nonstring supplied USD without leaking remote content", async () => {
   const invalid = [null, false, 1, [], { remote: "private-discovery-value" }];
   const reports = await Promise.all(
@@ -176,6 +190,43 @@ test("discovery price preserves omitted USD and leading-zero atomic compatibilit
   );
   expect(reports.map((report) => report.ok)).toEqual([true, true]);
 });
+
+test("discovery price rejects malformed atomic amounts without leaking remote content", async () => {
+  const invalid = [
+    "",
+    " ",
+    "garbage",
+    "-1",
+    "1.5",
+    "1e3",
+    "0x10",
+    "private-discovery-atomic",
+  ];
+  const reports = await Promise.all(
+    invalid.map((atomicAmount) =>
+      inspect("testnet", (body) => {
+        delete body.pricing.usd;
+        body.pricing.atomicAmount = atomicAmount;
+      }),
+    ),
+  );
+  expect(reports.map((report) => report.checks[2]?.code)).toEqual(
+    invalid.map(() => "invalid_response"),
+  );
+  expect(JSON.stringify(reports)).not.toContain("private-discovery-atomic");
+});
+
+for (const atomicAmount of ["000", " 001 ", " 000 "]) {
+  test(`rejects zero or padded atomic price ${JSON.stringify(atomicAmount)}`, async () => {
+    for (const network of networks) {
+      const report = await inspect(network, (body) => {
+        delete body.pricing.usd;
+        body.pricing.atomicAmount = atomicAmount;
+      });
+      expect(report.checks[2]?.code).toBe("invalid_response");
+    }
+  });
+}
 
 test("discovery price keeps current gateway HTTP diagnostics unpaid and limited to public paths", async () => {
   const reports = await Promise.all(

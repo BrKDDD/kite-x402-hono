@@ -41,3 +41,16 @@ These are simulated payment tests, not real on-chain transactions.
 This feature is included in release 0.2.0; npm 0.1.0 does not contain it.
 No on-chain payment is claimed. This is a per-process resource bound, not payment
 deduplication, exactly-once execution or a distributed rate limiter.
+
+## Scope notes
+
+- The bound is per app instance within a single process; separate instances do not
+  share capacity, and it is not a distributed rate limiter.
+- Admission is decided before payment verification, so rejected requests never reach
+  verification, upstream calls or settlement, and are never queued.
+- The slot is held for the whole lifecycle (initialization, verification, upstream
+  call, settlement) and released on every success and failure path.
+- The 503 `service_busy` response is non-cacheable and carries Retry-After; health
+  checks bypass admission control.
+- Programmatic Config objects that omit `MAX_CONCURRENT_REQUESTS` fall back to the
+  default of 64, keeping older callers working unchanged.

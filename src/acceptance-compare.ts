@@ -37,12 +37,19 @@ function formatStatusChange(
 }
 
 function escapeHumanCheckName(name: string): string {
-  return name
-    .replace(/\r\n/g, "\\r\\n")
-    .replace(/\r/g, "\\r")
-    .replace(/\n/g, "\\n")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+  return (
+    name
+      .replace(/\r\n/g, "\\r\\n")
+      .replace(/\r/g, "\\r")
+      .replace(/\n/g, "\\n")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029")
+      // Escape remaining C0/C1 controls (for example ESC, BEL and C1 CSI) so an
+      // untrusted check name cannot inject terminal control sequences.
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, (ch) => {
+        return `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+      })
+  );
 }
 
 export function formatAcceptanceComparison(
@@ -98,9 +105,9 @@ export function formatAcceptanceComparison(
 }
 
 async function runCli(args: string[]): Promise<number> {
-  if (args.length === 1 && args[0] === "--help") {
+  if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     console.log(
-      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.\n--fail-on-regression  Exit 2 if the overall result, a suite or a check changed from PASS to FAIL.\n--require-current-pass  Exit 2 if current.ok is false, including persistent failures.\nCompleted comparisons otherwise exit 0. Invalid arguments or inputs exit 1.`,
+      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.\n--fail-on-regression  Exit 2 if the overall result, a suite or a check changed from PASS to FAIL.\n--require-current-pass  Exit 2 if current.ok is false, including persistent failures.\n-h, --help  Print this help and exit.\nCompleted comparisons otherwise exit 0. Invalid arguments or inputs exit 1.`,
     );
     return 0;
   }

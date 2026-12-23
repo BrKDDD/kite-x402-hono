@@ -89,3 +89,37 @@ test("readyz stays inside the availability boundary when a later field read fail
   expect(networkReads).toBe(1);
   expect(events).toEqual([]);
 });
+
+test("readyz fails closed when the capability kinds list is null", async () => {
+  const { app, events } = harness({
+    facilitator: {
+      getSupported: async () =>
+        ({ kinds: null, extensions: [], signers: {} }) as never,
+    },
+  });
+
+  const response = await app.request("/readyz");
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({
+    ok: false,
+    error: "facilitator_unavailable",
+  });
+  expect(events).toEqual([]);
+});
+
+test("readyz fails closed when the capability kinds payload is not an array", async () => {
+  const { app, events } = harness({
+    facilitator: {
+      getSupported: async () =>
+        ({ kinds: { length: 1 }, extensions: [], signers: {} }) as never,
+    },
+  });
+
+  const response = await app.request("/readyz");
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({
+    ok: false,
+    error: "facilitator_unavailable",
+  });
+  expect(events).toEqual([]);
+});

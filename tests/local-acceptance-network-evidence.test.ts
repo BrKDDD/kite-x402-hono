@@ -15,6 +15,11 @@ const cases = [
     paths: ["/.well-known/x402", "/healthz", "/readyz"],
     expected: true,
   },
+  {
+    name: "complete with extra endpoint",
+    paths: ["/healthz", "/readyz", "/.well-known/x402", "/metrics"],
+    expected: false,
+  },
 ];
 
 for (const { name, paths, expected } of cases) {
@@ -29,7 +34,13 @@ for (const { name, paths, expected } of cases) {
         return {
           ...report,
           checks: paths.map(
-            (path) => report.checks.find((check) => check.path === path)!,
+            (path) =>
+              report.checks.find((check) => check.path === path) ?? {
+                path,
+                ok: true,
+                code: "ok" as const,
+                status: 200,
+              },
           ),
         };
       },

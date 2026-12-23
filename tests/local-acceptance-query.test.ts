@@ -24,6 +24,9 @@ test("POST acceptance detects an unexpected query on one request", async () => {
     });
     expect(report.ok).toBe(false);
     expect(JSON.stringify(report)).not.toContain("unexpected-query-marker");
+    for (const check of report.checks) {
+      expect(JSON.stringify(check)).not.toContain("unexpected-query-marker");
+    }
   } finally {
     mocked.mockRestore();
   }
