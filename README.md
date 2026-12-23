@@ -532,6 +532,16 @@ and a provided `success` filter that is not a boolean (such as `"true"`, `1`,
 `null` or a boxed `Boolean`) with `Error("Invalid query success filter")`
 instead of silently returning no receipts.
 
+`SettlementReconciler.record()` also rejects `txHash`, `payer` and `payTo` values
+with leading or trailing whitespace, using the same rule already applied to
+`network`. Deduplication and payer indexing only fold case, so a padded replay of
+a recorded `txHash` used to be retained as a separate settlement and inflate
+`totalSettledAmount`, while a padded `payer` split one payer's history and
+inflated `uniquePayersCount`. A whitespace-only `txHash` is now rejected with
+`Error("Invalid transaction hash in settlement receipt")`; an empty or missing
+`txHash` keeps the "Missing transaction hash" message. Empty `payer` and `payTo`
+strings remain accepted, and identifiers with internal spaces are unchanged.
+
 `corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
 
 ### Optional receipt archive amount bounds
