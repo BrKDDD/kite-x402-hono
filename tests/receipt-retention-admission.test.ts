@@ -44,6 +44,17 @@ for (const age of [retentionMs, retentionMs + 1]) {
   });
 }
 
+test("receipt exactly at retention boundary remains queryable", () => {
+  withClock(() => {
+    const store = new ReceiptStore({ maxEntries: 1, retentionMs });
+    store.saveReceipt(receipt("0xBoundary", now - retentionMs));
+    expect(store.getByTxHash("0xBoundary")?.requestId).toBe("0xBoundary");
+    expect(store.getByPayer("0xAlice")).toHaveLength(1);
+    expect(store.getPayerVolume("0xAlice")).toBe(10n);
+    expect(store.size()).toBe(1);
+  });
+});
+
 test("expired replacement removes only its transaction and payer index", () => {
   withClock(() => {
     const store = new ReceiptStore({ maxEntries: 2, retentionMs });
