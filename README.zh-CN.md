@@ -265,6 +265,8 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 可选的 `WebhookDispatcher.dispatch()` 在准备或发送通知时遇到异常，只读取一次 `Error` 的消息。无法检查异常或没有可用消息时，返回 `{ success: false, error: "Failed to dispatch webhook" }`。通知失败不能证明结算失败，也不能作为再次付款的依据。
 
+可选的 `verifyHmacSignature(payload, secret, signatureHex, timestampHeader?, maxToleranceMs?)` 要求参数为格式良好的字符串。非字符串或格式错误的 UTF-16 负载、密钥、签名十六进制值与时间戳头会返回原有的固定无效结果，不再抛出异常，也不会让编码为相同 UTF-8 字节的不同字符串互相通过验证。格式良好的 Unicode 输入、签名字节与时间戳/签名规则保持不变。
+
 可选的 `TrafficShaper` 在排队时间达到 `queueTimeoutMs` 时拒绝执行该任务，即使定时器回调延迟也会在出队时检查。超时仅适用于等待执行名额的阶段，设为 `0` 可禁用。
 
 可选组件 `PrometheusMetricsExporter` 的 `incPaymentSettled` 方法要求成功和失败结算均传入非负 `bigint` 金额。金额无效时，方法会在更新任何指标前抛出异常。
