@@ -37,3 +37,13 @@ test("successful replacements retain copied headers and results", () => {
   expect(cache.get("paid")?.body).toBe("new");
   expect(cache.get("paid")?.headers["content-type"]).toBe("text/plain");
 });
+
+test("invalid TTL values are rejected before cache state changes", () => {
+  const cache = new ResponseCacheStore({ defaultTtlSeconds: 60 });
+  cache.set("paid", "original", 200);
+
+  for (const ttl of [0, -1, NaN, Infinity]) {
+    expect(() => cache.set("paid", "replacement", 200, {}, ttl)).toThrow();
+    expect(cache.get("paid")?.body).toBe("original");
+  }
+});
