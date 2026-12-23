@@ -83,7 +83,9 @@ test("summary preserves exact Kite amounts and excludes endpoint and auth secret
     network: "eip155:2368",
     asset: "pieUSD",
     priceAtomic: "1000000000000000",
+    assetDecimals: 18,
   });
+  expect(formatConfigPreflight(report)).toContain("Asset decimals: 18");
   expect(JSON.stringify(report)).not.toContain("private-");
   expect(report.warnings).toEqual([]);
 });
@@ -155,6 +157,7 @@ test("CLI exits without opening a port or contacting the facilitator", async () 
         cwd: tmpdir(),
         env: {
           ...valid,
+          KITE_NETWORK: "mainnet",
           PORT: String(server.port),
           FACILITATOR_URL: "http://127.0.0.1:1/v2",
         },
@@ -166,8 +169,16 @@ test("CLI exits without opening a port or contacting the facilitator", async () 
     try {
       const output = await new Response(child.stdout as ReadableStream).text();
       expect(await child.exited).toBe(0);
-      expect(JSON.parse(output).scope).toBe("configuration-only");
-      expect(JSON.parse(output).ok).toBe(true);
+      expect(JSON.parse(output)).toMatchObject({
+        scope: "configuration-only",
+        ok: true,
+        summary: {
+          network: "eip155:2366",
+          asset: "USDC.e",
+          priceAtomic: "1000",
+          assetDecimals: 6,
+        },
+      });
     } finally {
       clearTimeout(timer);
     }

@@ -555,7 +555,9 @@ Before starting the gateway, run `bun src/cli.ts --check-config` from source (Bu
 Use `--json` with a diagnostic command. Without one, the CLI exits 1 and writes
 a JSON usage error to stdout instead of starting the gateway.
 
-The check reuses `loadConfig`, aggregates errors across required and optional validated settings, and outputs only field names, fixed guidance and the selected Kite network/asset/atomic price. It never prints credentials, raw URL values or parser exception messages. Unset optional fields retain startup defaults; existing permissive boolean/log settings retain their startup interpretation. Correct invalid fields and rerun to see the combined summary and deployment warnings. Library callers can import `checkConfig(env)` and `formatConfigPreflight(report)`.
+The check reuses `loadConfig`, aggregates errors across required and optional validated settings, and reports the selected Kite network, asset, token decimals and atomic price. It never prints credentials, raw URL values or parser exception messages. Unset optional fields retain startup defaults; existing permissive boolean/log settings retain their startup interpretation. Correct invalid fields and rerun to see the combined summary and deployment warnings. Library callers can import `checkConfig(env)` and `formatConfigPreflight(report)`.
+
+In JSON, `summary.priceAtomic` is a decimal string in the asset's smallest unit, and `summary.assetDecimals` gives the number of fractional digits. The default price is `"1000"` with 6 decimals on mainnet and `"1000000000000000"` with 18 decimals on testnet. Both represent 0.001 units of the selected asset.
 
 Offline preflight warns when an unrecognized `MAINTENANCE_MODE` value leaves draining disabled. Use `true` or `1` to enable draining, or `false` or `0` to explicitly disable it.
 
