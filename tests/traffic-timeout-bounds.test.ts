@@ -1,6 +1,20 @@
+/**
+ * TrafficShaper queue-timeout bounds tests.
+ *
+ * These tests pin down two related contracts for `TrafficShaper.queueTimeoutMs`:
+ * 1. Constructor validation: deadlines that cannot be safely represented by the
+ *    runtime timer (above the 32-bit signed millisecond ceiling) must fail
+ *    eagerly instead of being silently truncated.
+ * 2. Runtime behavior: supported deadlines (including 0 and fractional values)
+ *    must not reject queued work early, must still expire short timeouts and
+ *    free capacity, and must be honored when a drain happens before the timer
+ *    callback gets a turn.
+ */
 import { expect, spyOn, test } from "bun:test";
 import { TrafficShaper } from "../src/traffic-shaper.js";
 
+// Deadlines beyond the 32-bit signed timer range would be truncated by the
+// runtime, so the constructor must reject them up front.
 test("unsupported long queue deadlines fail before the runtime truncates them", () => {
   for (const queueTimeoutMs of [2147483648, Number.MAX_SAFE_INTEGER, 1e12])
     expect(
@@ -13,6 +27,8 @@ test("unsupported long queue deadlines fail before the runtime truncates them", 
     ).toThrow();
 });
 
+// Boundary values that the runtime can represent must be accepted and must not
+// expire a queued task prematurely.
 for (const queueTimeoutMs of [0, 2147483647]) {
   test(`supported deadline ${queueTimeoutMs} does not reject a queued task early`, async () => {
     const shaper = new TrafficShaper({
@@ -50,6 +66,8 @@ for (const queueTimeoutMs of [0, 2147483647]) {
   });
 }
 
+// A short timeout must still expire queued work and release the queue slot so a
+// replacement task can run.
 test("short queue expiry still frees capacity for a replacement task", async () => {
   const shaper = new TrafficShaper({
     maxConcurrency: 1,
@@ -83,6 +101,7 @@ test("short queue expiry still frees capacity for a replacement task", async () 
   }
 });
 
+// Sub-millisecond deadlines are still valid inputs and must be accepted.
 test("supported fractional queue milliseconds remain accepted", () => {
   expect(
     () =>
@@ -94,6 +113,8 @@ test("supported fractional queue milliseconds remain accepted", () => {
   ).not.toThrow();
 });
 
+// When a drain runs before the timeout callback fires, expired work must be
+// skipped deterministically rather than waiting for the timer queue.
 test("draining skips expired work before the timeout callback fires", async () => {
   const shaper = new TrafficShaper({
     maxConcurrency: 1,
@@ -125,6 +146,8 @@ test("draining skips expired work before the timeout callback fires", async () =
   }
 });
 
+// A late drain must still honor priority ordering and FIFO tie-breaking among
+// the tasks that have not expired.
 test("a late drain preserves priority and FIFO among surviving tasks", async () => {
   const shaper = new TrafficShaper({
     maxConcurrency: 1,
