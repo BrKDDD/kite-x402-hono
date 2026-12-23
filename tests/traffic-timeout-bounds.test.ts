@@ -113,6 +113,91 @@ test("supported fractional queue milliseconds remain accepted", () => {
   ).not.toThrow();
 });
 
+test("a full queue admits new work at the deadline before timers run", async () => {
+  const shaper = new TrafficShaper({
+    maxConcurrency: 1,
+    maxQueueDepth: 4,
+    queueTimeoutMs: 1000,
+  });
+  const gate = Promise.withResolvers<void>();
+  const active = shaper.schedule(() => gate.promise);
+  const clock = spyOn(performance, "now").mockReturnValue(0);
+  const order: string[] = [];
+  const enqueue = (name: string, priority: number) =>
+    shaper.schedule(async () => order.push(name), priority);
+  try {
+    // The oldest entries are separated by a younger, live task in priority order.
+    const oldLow = enqueue("old low", 1);
+    const oldHigh = enqueue("old high", 20);
+    clock.mockReturnValue(5);
+    const nextDue = enqueue("next due", 5);
+    clock.mockReturnValue(10);
+    const live = enqueue("live", 10);
+    clock.mockReturnValue(999);
+    const early = enqueue("too early", 30);
+    clock.mockReturnValue(1000);
+    const peer = enqueue("peer", 10);
+    const afterAdmission = shaper.stats;
+    const urgent = enqueue("urgent", 15);
+    const overflow = enqueue("overflow", 30);
+    // A survivor of the first cleanup is now due, before either new arrival.
+    clock.mockReturnValue(1005);
+    const last = enqueue("last", 1);
+    const expired = Promise.allSettled([oldLow, oldHigh, nextDue]);
+    const rejected = Promise.allSettled([early, overflow]);
+    const accepted = Promise.allSettled([live, peer, urgent, last]);
+    gate.resolve();
+    expect(afterAdmission).toMatchObject({ active: 1, queued: 3 });
+    for (const outcome of await expired)
+      expect(outcome).toMatchObject({
+        status: "rejected",
+        reason: new Error("TrafficShaper request queued timeout (1000ms)"),
+      });
+    for (const outcome of await rejected)
+      expect(outcome).toMatchObject({
+        status: "rejected",
+        reason: new Error("TrafficShaper queue overflow (depth: 4)"),
+      });
+    for (const outcome of await accepted)
+      expect(outcome.status).toBe("fulfilled");
+    expect(order).toEqual(["urgent", "live", "peer", "last"]);
+    expect(shaper.stats).toMatchObject({ active: 0, queued: 0 });
+  } finally {
+    gate.resolve();
+    clock.mockRestore();
+    await active;
+  }
+});
+
+test("disabled queue deadlines preserve overflow even after a long wait", async () => {
+  const shaper = new TrafficShaper({
+    maxConcurrency: 1,
+    maxQueueDepth: 1,
+    queueTimeoutMs: 0,
+  });
+  const gate = Promise.withResolvers<void>();
+  const active = shaper.schedule(() => gate.promise);
+  const clock = spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const waiting = shaper.schedule(async () => "first");
+    clock.mockReturnValue(1_000_000);
+    const extra = shaper.schedule(async () => "extra");
+    const result = Promise.allSettled([waiting, extra]);
+    gate.resolve();
+    expect(await result).toEqual([
+      { status: "fulfilled", value: "first" },
+      {
+        status: "rejected",
+        reason: new Error("TrafficShaper queue overflow (depth: 1)"),
+      },
+    ]);
+  } finally {
+    gate.resolve();
+    clock.mockRestore();
+    await active;
+  }
+});
+
 // When a drain runs before the timeout callback fires, expired work must be
 // skipped deterministically rather than waiting for the timer queue.
 test("draining skips expired work before the timeout callback fires", async () => {
