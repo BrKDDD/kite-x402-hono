@@ -375,3 +375,78 @@ test("compare help succeeds and an incomplete invocation fails", () => {
   expect(help.stderr).toBe("");
   expect(runCompare(tmpdir(), "baseline.json").code).toBe(1);
 });
+
+test("compare CLI escapes non-line C0 and C1 control characters in human output", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-control-"));
+  try {
+    const names = [
+      "ansi\u001b[31mred\u001b[0mreset",
+      "bell\u0007tone",
+      "tab\there",
+      "c1\u009bcsi",
+      "del\u007fchar",
+      "nul\u0000char",
+      "normal_name",
+    ];
+    const baseline = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: names.map((name) => ({
+        suite: "diagnostics",
+        name,
+        ok: true,
+        reason: "passed",
+      })),
+    };
+    const current = {
+      ...baseline,
+      ok: false,
+      suites: { diagnostics: false, delivery: true },
+      checks: baseline.checks.map((check) => ({
+        ...check,
+        ok: false,
+        reason: "assertion_failed",
+      })),
+    };
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(current));
+
+    const human = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--fail-on-regression",
+    );
+    expect(human.code).toBe(2);
+    expect(human.stderr).toBe("");
+    for (const escaped of [
+      "ansi\\u001b[31mred\\u001b[0mreset",
+      "bell\\u0007tone",
+      "tab\\u0009here",
+      "c1\\u009bcsi",
+      "del\\u007fchar",
+      "nul\\u0000char",
+    ])
+      expect(human.stdout).toContain(`- diagnostics / ${escaped}:`);
+    expect(human.stdout).toContain("- diagnostics / normal_name:");
+    for (const raw of ["\u001b", "\u0007", "\t", "\u009b", "\u007f", "\u0000"])
+      expect(human.stdout).not.toContain(raw);
+
+    const json = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--json",
+    );
+    expect(json.code).toBe(0);
+    expect(
+      JSON.parse(json.stdout)
+        .checks.map((check: { name: string }) => check.name)
+        .sort(),
+    ).toEqual([...names].sort());
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

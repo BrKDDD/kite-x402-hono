@@ -738,6 +738,8 @@ The command prints a concise human-readable summary by default. Add `--json`
 for machine-readable baseline and current results, suite outcomes and per-check
 changes. Exit 0 means the comparison completed. Inspect the current result to
 determine whether the latest run passed. Invalid or unreadable inputs exit 1.
+Human-readable changed check names escape line separators and remaining C0/C1
+control characters, while `--json` preserves the original names.
 
 Saved reports passed to `--from-reports` may use UTF-8 with or without a leading byte order mark (BOM).
 
