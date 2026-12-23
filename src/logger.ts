@@ -76,8 +76,7 @@ export function formatLogEntry(
 export function createAccessLogger(
   config: LoggerConfig = {},
   sink: (line: string) => void = console.log,
-  resolveClientIp: (c: Context) => string | null = (c) =>
-    extractClientIp(c.req.raw.headers),
+  resolveClientIp?: (c: Context) => string | null,
 ): MiddlewareHandler {
   const enabled = config.enabled ?? true;
   const format = config.format ?? "json";
@@ -94,6 +93,21 @@ export function createAccessLogger(
     }
 
     const start = performance.now();
+    // Downstream middleware may rewrite or remove incoming request headers.
+    let userAgent: string | null = null;
+    try {
+      userAgent = c.req.header("user-agent") ?? null;
+    } catch {
+      // An unavailable diagnostic field must not prevent request handling.
+    }
+    let incomingClientIp: string | null = null;
+    if (resolveClientIp === undefined) {
+      try {
+        incomingClientIp = extractClientIp(c.req.raw.headers);
+      } catch {
+        // An unavailable diagnostic field must not prevent request handling.
+      }
+    }
     await next();
     // 诊断字段准备与输出属于同一失败边界；应用执行仍在此边界之外。
     try {
@@ -112,9 +126,9 @@ export function createAccessLogger(
         path,
         status: c.res.status,
         durationMs,
-        clientIp: resolveClientIp(c),
+        clientIp: resolveClientIp ? resolveClientIp(c) : incomingClientIp,
         contentLength,
-        userAgent: c.req.header("user-agent") ?? null,
+        userAgent,
       };
 
       void Promise.resolve(sink(formatLogEntry(entry, format))).catch(() => {});
