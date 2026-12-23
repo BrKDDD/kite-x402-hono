@@ -10,6 +10,11 @@ interface ExpiryEntry {
   expiresAt: number;
 }
 
+/** True for safe integers that are at least 1. */
+function isPositiveSafeInteger(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 1;
+}
+
 /**
  * Fixed-budget sliding window limiter.
  *
@@ -35,12 +40,9 @@ export class SlidingWindowLimiter {
 
   constructor(windowSizeMs = 60000, maxRequests = 120, maxKeys = 10000) {
     if (
-      !Number.isSafeInteger(windowSizeMs) ||
-      windowSizeMs < 1 ||
-      !Number.isSafeInteger(maxRequests) ||
-      maxRequests < 1 ||
-      !Number.isSafeInteger(maxKeys) ||
-      maxKeys < 1
+      !isPositiveSafeInteger(windowSizeMs) ||
+      !isPositiveSafeInteger(maxRequests) ||
+      !isPositiveSafeInteger(maxKeys)
     )
       throw new Error("Invalid window limits");
     this.windowSizeMs = windowSizeMs;
