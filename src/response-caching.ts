@@ -81,6 +81,9 @@ export class ResponseCacheStore {
     const bodyBytes = Buffer.byteLength(body);
     if (bodyBytes > MAX_BODY_BYTES)
       throw new Error("Cached response exceeds 1 MiB");
+    // Multiplication would silently coerce nonnumeric overrides from JS callers.
+    if (ttlSeconds !== undefined && typeof ttlSeconds !== "number")
+      throw new Error("Invalid cache TTL");
     const ttlMs =
       ttlSeconds === undefined ? this.defaultTtlMs : ttlSeconds * 1000;
     const now = this.observeTime();
