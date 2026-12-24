@@ -139,3 +139,24 @@ test("POST redirect is not retried and pre-cancelled POST sends nothing", async 
   ).toBe("cancelled");
   expect(calls).toBe(1);
 });
+
+test("unpaid probes bypass local caches and request revalidation for every method", async () => {
+  const requests: RequestInit[] = [];
+  for (const options of [
+    policy,
+    { ...policy, method: "POST" as const },
+    { ...policy, method: "POST" as const, jsonBody: "{}" },
+  ]) {
+    await checkPaymentChallenge(options, async (_, init) => {
+      requests.push(init);
+      return new Response(null, { status: 402 });
+    });
+  }
+  expect(requests.map((init) => init.method)).toEqual(["GET", "POST", "POST"]);
+  for (const init of requests) {
+    expect(init.cache).toBe("no-store");
+    expect(new Headers(init.headers).get("cache-control")).toBe(
+      "no-cache, no-store",
+    );
+  }
+});

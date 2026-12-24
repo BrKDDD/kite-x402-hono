@@ -125,7 +125,9 @@ export class ResponseCacheStore {
     const lapsed = new Set<string>();
     for (;;) {
       const root = this.expiries[0];
-      if (!root || root.expiresAt > now) break;
+      // get() keeps an entry while now <= expiresAt, so a deadline equal to
+      // now is still live and must not be reclaimed by a write.
+      if (!root || root.expiresAt >= now) break;
       this.removeExpiry(root.key);
       lapsed.add(root.key);
     }

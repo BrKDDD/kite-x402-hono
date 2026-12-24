@@ -1,8 +1,14 @@
 import { expect, test } from "bun:test";
 import { KITE_NETWORKS, parsePrice } from "../src/networks.js";
 
-// Build the expected amount arithmetically from integer and fractional
-// components. No decimal-string padding or floating-point conversion.
+/**
+ * Verifies that `parsePrice` converts USD-denominated strings into the correct
+ * smallest-unit amount for every supported Kite network.
+ *
+ * Expected amounts are built arithmetically from integer and fractional
+ * components. This avoids decimal-string padding or floating-point conversion,
+ * so the assertions remain exact even for large whole-dollar values.
+ */
 for (const [name, chain] of Object.entries(KITE_NETWORKS)) {
   test(`parsePrice preserves every supported fractional width on Kite ${name}`, () => {
     const unit = 10n ** BigInt(chain.decimals);
@@ -24,6 +30,14 @@ for (const [name, chain] of Object.entries(KITE_NETWORKS)) {
   });
 }
 
+/**
+ * Confirms that the same USD quote is scaled by each network's token decimals:
+ * mainnet's 6-decimal asset yields 1 smallest unit for $0.000001, while
+ * testnet's 18-decimal asset yields 1000000000000.
+ *
+ * The USD input format itself remains limited to six fractional places, even
+ * when the underlying token supports more precision.
+ */
 test("the same micro-dollar quote uses different Kite token scales", () => {
   expect(parsePrice("0.000001", KITE_NETWORKS.mainnet).amount).toBe("1");
   expect(parsePrice("0.000001", KITE_NETWORKS.testnet).amount).toBe(

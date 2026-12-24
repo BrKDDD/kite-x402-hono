@@ -62,7 +62,8 @@ export async function checkPaymentChallenge(
   if (
     url.username ||
     url.password ||
-    url.hash ||
+    // The serialized URL retains # for empty fragments, unlike url.hash.
+    url.href.includes("#") ||
     !["https:", "http:"].includes(url.protocol) ||
     (url.protocol === "http:" &&
       !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
@@ -148,8 +149,11 @@ export async function checkPaymentChallenge(
         method,
         credentials: "omit",
         redirect: "manual",
+        cache: "no-store",
         headers: {
           Accept: "application/json",
+          // Revalidate stored challenges after price or recipient changes.
+          "Cache-Control": "no-cache, no-store",
           ...(jsonBody !== undefined
             ? { "Content-Type": "application/json" }
             : {}),

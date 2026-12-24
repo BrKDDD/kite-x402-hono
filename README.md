@@ -156,6 +156,10 @@ Compatibility notes:
 - Requests whose valid `Content-Length` already exceeds `MAX_BODY_BYTES` are
   rejected before facilitator verification. Streaming, chunked and incorrectly
   declared bodies are still enforced while the proxy reads them.
+- `HEAD` responses preserve a valid upstream `Content-Length` because there is no
+  buffered body to measure, except for 204/205 responses or when the gateway
+  strips a declared `Content-Encoding`. Other response lengths follow the
+  buffered body bytes.
 - Stalled or aborted request body uploads are bounded by `UPSTREAM_TIMEOUT_MS`. If a
   client disconnects or stalls while streaming upload chunks, the body reader aborts
   promptly with `408 Request Timeout` (`{"error":"request_timeout_or_abort"}`) and cleans up
@@ -642,7 +646,8 @@ validated, and success is not proof that a wallet can sign or a facilitator can
 settle the offer.
 
 By default the checker makes one GET without credentials, payment signatures or redirects.
-HTTPS is required except localhost HTTP; the default request deadline is 5 seconds
+HTTPS is required except localhost HTTP, and target URLs must not embed credentials or
+fragments (including a bare trailing `#`). the default request deadline is 5 seconds
 (configurable from 1 to 300000 ms via `--timeout-ms` or the library parameter `timeoutMs`). It bounds the encoded header to 64 KiB
 and alternatives to 100, cancels the unused body, and reports fixed codes without
 remote content or URLs. Keep target URLs free of secrets and use this as an
@@ -752,8 +757,10 @@ The command prints a concise human-readable summary by default. Add `--json`
 for machine-readable baseline and current results, suite outcomes and per-check
 changes. Exit 0 means the comparison completed. Inspect the current result to
 determine whether the latest run passed. Invalid or unreadable inputs exit 1.
-Human-readable changed check names escape line separators and remaining C0/C1
-control characters, while `--json` preserves the original names.
+Human-readable changed check names escape line separators and other C0/C1
+control characters. Literal backslashes are doubled so a name containing
+`\n` displays as `\\n`, distinct from a line feed shown as `\n`.
+`--json` preserves the original names.
 
 Saved reports passed to `--from-reports` may use UTF-8 with or without a leading byte order mark (BOM).
 

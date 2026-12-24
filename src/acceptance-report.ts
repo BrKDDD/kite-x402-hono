@@ -37,6 +37,11 @@ const expectedDeliveryEvents = new Map<string, readonly string[]>([
   ["upstream_recovery", ["verify", "upstream", "verify", "upstream", "settle"]],
   ["refused_nonce", ["verify", "upstream", "settle"]],
 ]);
+const expectedRetryStatuses = new Map<string, readonly number[]>([
+  ["cached_success", [200, 200]],
+  ["upstream_recovery", [503, 200, 200]],
+  ["refused_nonce", [402, 402]],
+]);
 const checkReasons = [
   "passed",
   "missing",
@@ -68,6 +73,17 @@ function matchesDeliveryEvents(name: string, events: unknown): boolean {
     Array.isArray(events) &&
     events.length === expected.length &&
     expected.every((event, index) => events[index] === event)
+  );
+}
+
+function matchesRetryStatuses(name: string, statuses: unknown): boolean {
+  // Older saved assertions may omit the status sequence.
+  const expected = expectedRetryStatuses.get(name);
+  if (statuses === undefined || expected === undefined) return true;
+  return (
+    Array.isArray(statuses) &&
+    statuses.length === expected.length &&
+    expected.every((status, index) => statuses[index] === status)
   );
 }
 
@@ -155,12 +171,16 @@ export function summarizeAcceptance(
       const result = assertion?.ok;
       const invalidTrace =
         result === true && !matchesDeliveryEvents(name, assertion?.events);
+      const invalidStatuses =
+        result === true &&
+        suite === "retries" &&
+        !matchesRetryStatuses(name, assertion?.statuses);
       const reason: AcceptanceCheckReason =
         matching.length === 0
           ? "missing"
           : matching.length > 1
             ? "duplicate"
-            : typeof result !== "boolean" || invalidTrace
+            : typeof result !== "boolean" || invalidTrace || invalidStatuses
               ? "invalid_result"
               : result
                 ? "passed"
