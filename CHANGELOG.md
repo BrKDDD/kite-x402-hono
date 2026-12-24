@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+- Configure unpaid service and payment challenge diagnostics with `--timeout-ms` (1–300000 ms). Probes request fresh responses, and challenge URLs reject empty fragment delimiters.
+- Warn during configuration preflight if a custom upstream authentication header has no replacement value. Repeated shutdown signals no longer interrupt a graceful drain.
+- Preserve valid upstream Content-Length on unencoded HEAD responses where permitted. Reclaim expired queue entries before rejecting new work and keep response cache entries live through their exact deadline.
+- Validate recorded retry status sequences and delivery events, escape control characters in terminal comparisons, and archive source and installed package acceptance evidence in CI.
+- Reject malformed settlement identifiers and invalid cache TTL overrides. Session secrets must be well-formed Unicode. Nonce guard clocks must stay within the safe numeric range through expiration.
+
 ## 0.8.0
 
 - Compare archived acceptance summaries in text or JSON. Use `--fail-on-regression` to detect new failures or `--require-current-pass` to block persistent failures as well.
