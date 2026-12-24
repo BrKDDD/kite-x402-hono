@@ -278,6 +278,20 @@ export async function proxy(
     const responseHeaders = cleanHeaders(upstream.headers, config.authHeader);
     responseHeaders.delete("content-encoding");
     responseHeaders.set("cache-control", "no-store");
+    // cleanHeaders strips Content-Length so rewritten bodies are measured by
+    // Response instead of trusting upstream. HEAD has no body to measure, so a
+    // valid upstream length is the representation's only Content-Length signal.
+    const upstreamContentLength = upstream.headers.get("content-length");
+    if (
+      request.method === "HEAD" &&
+      upstream.status !== 204 &&
+      upstream.status !== 205 &&
+      !upstream.headers.has("content-encoding") &&
+      upstreamContentLength !== null &&
+      /^\d+$/.test(upstreamContentLength)
+    ) {
+      responseHeaders.set("content-length", upstreamContentLength);
+    }
     return new Response(
       request.method === "HEAD" || [204, 205, 304].includes(upstream.status)
         ? null
