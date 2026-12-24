@@ -72,6 +72,7 @@ jobs:
           bun node_modules/kite-x402-hono/dist/local-acceptance.js --json
           ./node_modules/.bin/kite-x402-hono --help
           test "$(./node_modules/.bin/kite-x402-hono --version)" = "$PACKAGE_VERSION"
+          bun "$GITHUB_WORKSPACE/.github/scripts/check-packed-deadlines.mjs"
           bun -e 'import { loadConfig, createApp } from "kite-x402-hono"; const app = createApp(loadConfig({PAY_TO: "0x1234567890123456789012345678901234567890", UPSTREAM_URL: "http://127.0.0.1:8081"})); const r = await app.request("/healthz"); if (r.status !== 200) process.exit(1); console.log(await r.text());'
       - name: Compare source and installed package acceptance
         if: ${{ !cancelled() && hashFiles('reports/installed-acceptance-summary.json') != '' }}
