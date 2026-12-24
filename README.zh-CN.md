@@ -362,7 +362,8 @@ timeoutMs?, signal? })` 和 `formatPaymentChallenge(report)`。检查 HTTP 402�
 `code` 是首个选项的失败原因，全部结果见 `alternatives`。不验证扩展字段和资源描述，
 通过不代表钱包能签名或 facilitator 能完成结算。
 
-默认只发起一次不带凭证或支付签名的 GET，不跟随重定向。除本机 HTTP 外要求 HTTPS；
+默认只发起一次不带凭证或支付签名的 GET，不跟随重定向。除本机 HTTP 外要求 HTTPS，
+目标 URL 不得包含凭据或 fragment（包括末尾空的 `#` 分隔符）；
 默认请求超时 5 秒，可通过 `--timeout-ms` 或库参数 `timeoutMs` 设置 1–300000 毫秒。编码后头部上限 64 KiB、选项上限 100，
 无需读取响应体，报告不回显远端原文或 URL。目标 URL 不应包含秘密。此工具用于运维，
 不要包装成对公众开放的任意 URL 探测服务。CLI 默认 GET，可显式选择 POST，不进行付款、上游交付或链上结算。
