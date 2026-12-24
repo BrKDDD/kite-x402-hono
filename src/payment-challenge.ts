@@ -149,8 +149,11 @@ export async function checkPaymentChallenge(
         method,
         credentials: "omit",
         redirect: "manual",
+        cache: "no-store",
         headers: {
           Accept: "application/json",
+          // Revalidate stored challenges after price or recipient changes.
+          "Cache-Control": "no-cache, no-store",
           ...(jsonBody !== undefined
             ? { "Content-Type": "application/json" }
             : {}),
