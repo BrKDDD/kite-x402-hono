@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { ResponseCacheStore } from "../src/response-caching.js";
 
 /**
@@ -120,10 +120,16 @@ test("a failed insertion into an empty cache leaves no partial entry behind", ()
 });
 
 test("a failed replacement of an expired entry does not resurrect stale data", () => {
-  const cache = new ResponseCacheStore({ defaultTtlSeconds: 0 });
-  cache.set("paid", "stale-body", 200, safeHeaders());
-
-  expectCloneFailure(() => cache.set("paid", "poison", 200, poisonHeaders()));
-
-  expect(cache.get("paid")).toBeNull();
+  const clock = spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    const cache = new ResponseCacheStore({ defaultTtlSeconds: 1 });
+    const entry = cache.set("paid", "stale-body", 200, safeHeaders());
+    clock.mockReturnValue(entry.expiresAt);
+    expect(cache.get("paid")?.body).toBe("stale-body");
+    clock.mockReturnValue(entry.expiresAt + 1);
+    expectCloneFailure(() => cache.set("paid", "poison", 200, poisonHeaders()));
+    expect(cache.get("paid")).toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
 });
