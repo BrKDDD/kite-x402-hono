@@ -181,7 +181,9 @@ class ReferenceCache {
   set(key: string, body: string, now: number, ttlMs: number): string {
     const next = new Map<string, ReferenceEntry>();
     for (const [id, entry] of this.cache) {
-      if (id !== key && entry.expiresAt > now) next.set(id, entry);
+      // get() keeps an entry while now <= expiresAt, so a write keeps
+      // exact-boundary entries too.
+      if (id !== key && entry.expiresAt >= now) next.set(id, entry);
     }
     if (next.size >= this.maxEntries) {
       const oldest = next.keys().next().value;
