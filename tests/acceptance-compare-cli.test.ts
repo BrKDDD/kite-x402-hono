@@ -198,9 +198,11 @@ test("compare CLI escapes control characters only in human changed-check names",
   try {
     const names = [
       "line\nfeed",
+      "line\\nfeed",
       "carriage\rreturn",
       "crlf\r\npair",
       "line\u2028separator",
+      "line\\u2028separator",
       "paragraph\u2029separator",
       "normal_name",
     ];
@@ -237,9 +239,11 @@ test("compare CLI escapes control characters only in human changed-check names",
     );
     expect(human.code).toBe(2);
     expect(human.stdout).toContain("- diagnostics / line\\nfeed:");
+    expect(human.stdout).toContain("- diagnostics / line\\\\nfeed:");
     expect(human.stdout).toContain("- diagnostics / carriage\\rreturn:");
     expect(human.stdout).toContain("- diagnostics / crlf\\r\\npair:");
     expect(human.stdout).toContain("- diagnostics / line\\u2028separator:");
+    expect(human.stdout).toContain("- diagnostics / line\\\\u2028separator:");
     expect(human.stdout).toContain(
       "- diagnostics / paragraph\\u2029separator:",
     );
@@ -247,7 +251,7 @@ test("compare CLI escapes control characters only in human changed-check names",
     expect(
       human.stdout.split("\n").filter((line) => line.includes("diagnostics /"))
         .length,
-    ).toBe(6);
+    ).toBe(names.length);
     expect(human.stdout).not.toContain("line\nfeed");
     expect(human.stdout).not.toContain("carriage\rreturn");
 

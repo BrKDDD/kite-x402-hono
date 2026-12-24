@@ -39,6 +39,8 @@ function formatStatusChange(
 function escapeHumanCheckName(name: string): string {
   return (
     name
+      // Escape literal backslashes before introducing escapes for controls.
+      .replace(/\\/g, "\\\\")
       .replace(/\r\n/g, "\\r\\n")
       .replace(/\r/g, "\\r")
       .replace(/\n/g, "\\n")
