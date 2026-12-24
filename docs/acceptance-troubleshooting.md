@@ -117,6 +117,16 @@ By default a regression exits 0. Read `current.ok` in `comparison.json` for the 
 
 默认模式发现回归仍退出 0。查看 `comparison.json` 的 `current.ok` 判断当前验收是否通过。例如，支付挑战检查 `unpaid_challenge_matches` 连续失败时，即使启用回归规则也可能退出 0。失败原因改变时查看 `reason_changed`，恢复通过时查看 `recovered`。
 
+To regenerate the comparison from a downloaded CI artifact, run this from a built checkout. Both input files are in the artifact's `reports/` directory.
+要用下载的 CI 产物重算比较结果，在已构建的仓库中运行下面的命令。两份输入都在产物的 `reports/` 目录中。
+
+```sh
+bun dist/acceptance-compare.js \
+  /path/to/artifact/reports/acceptance-summary.json \
+  /path/to/artifact/reports/installed-acceptance-summary.json \
+  --json
+```
+
 ## Share / 分享
 
 Share the sanitized summary, source commit and CI URL separately. Review detailed outputs
