@@ -14,7 +14,6 @@ import { TokenBlacklist } from "../src/middleware/token-blacklist.js";
  */
 
 const MAX_REVOCATION_TTL_MS = 10 * 365 * 24 * 60 * 60 * 1000;
-const REAL_NOW = Date.now();
 
 class ReferenceBlacklist {
   private readonly entries = new Map<string, number>();
@@ -85,8 +84,11 @@ function compareOutcome(production: () => void, reference: () => void): void {
   expect(prodError).toBe(refError);
 }
 
+// Restore the real clock, not a captured timestamp: freezing Date.now() even
+// at the module-load instant leaks into other test files sharing the Bun
+// process and turns their real-time TTL assertions into false failures.
 afterEach(() => {
-  setSystemTime(new Date(REAL_NOW));
+  setSystemTime();
 });
 
 describe("TokenBlacklist independent reference model", () => {
@@ -335,5 +337,14 @@ describe("TokenBlacklist independent reference model", () => {
         );
       }
     }
+  });
+
+  test("mocked clock does not stay frozen for later real-time TTL checks", async () => {
+    const wall = Date.now();
+    setClock(wall - 60_000);
+    expect(Date.now()).toBe(wall - 60_000);
+    setSystemTime();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(Date.now()).toBeGreaterThan(wall - 60_000);
   });
 });
