@@ -86,6 +86,16 @@ test("two example servers can run on independently assigned loopback ports", asy
         method: "GET",
       });
     }
+    const payload = '{\n  "message": "你好 Kite"\n}\n';
+    const echo = await fetch(new URL("/echo", urls[0]!), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payload,
+      signal: AbortSignal.timeout(1000),
+    });
+    expect(echo.status).toBe(200);
+    expect(await echo.json()).toEqual({ body: payload, method: "POST" });
+
     const failure = await fetch(new URL("/fail", urls[0]!), {
       method: "POST",
       body: '{"message":"hello"}',
