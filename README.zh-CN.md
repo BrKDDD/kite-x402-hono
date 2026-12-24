@@ -139,6 +139,8 @@ transport；网关返回后迟到的响应体会被尽力取消，迟到的拒�
 - 响应会被缓存，因此本模板不支持流式响应、SSE、WebSocket 和无限大小下载。
 - 有效 `Content-Length` 已超过 `MAX_BODY_BYTES` 的请求会在 facilitator 验证前被拒绝；
   流式、分块或错误声明长度的请求仍会在代理读取时执行大小限制。
+- `HEAD` 响应没有可测量的缓冲正文，因此会保留上游有效的 `Content-Length`，
+  但 204/205 响应以及网关会移除其 `Content-Encoding` 的响应除外；其他响应长度以实际缓冲正文为准。
 - 上游动作发生在结算之前。非幂等 POST 在结算失败时不会回滚；需要 exactly-once 行为时，上游必须自行提供幂等机制。
 - facilitator 超时可能无法确定链上结算结果；错误响应不等于确定没有扣款，重试前应先核对。
 - `/healthz` 只表示进程存活，不代表上游或 facilitator 已就绪。可用 `/readyz` 检查 facilitator 是否可达且支持所配置的网络。

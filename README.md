@@ -156,6 +156,10 @@ Compatibility notes:
 - Requests whose valid `Content-Length` already exceeds `MAX_BODY_BYTES` are
   rejected before facilitator verification. Streaming, chunked and incorrectly
   declared bodies are still enforced while the proxy reads them.
+- `HEAD` responses preserve a valid upstream `Content-Length` because there is no
+  buffered body to measure, except for 204/205 responses or when the gateway
+  strips a declared `Content-Encoding`. Other response lengths follow the
+  buffered body bytes.
 - Stalled or aborted request body uploads are bounded by `UPSTREAM_TIMEOUT_MS`. If a
   client disconnects or stalls while streaming upload chunks, the body reader aborts
   promptly with `408 Request Timeout` (`{"error":"request_timeout_or_abort"}`) and cleans up
