@@ -279,7 +279,7 @@ for upstream capacity and response sizes; use edge rate limits for hostile traff
 Do not treat every 503 as safe to retry: only this wrapper's `service_busy`
 response denotes pre-payment rejection. Settlement errors still need reconciliation.
 
-Firewall allow/block lists accept IPv4, IPv6 and CIDR rules. Compressed IPv6 and IPv4-mapped addresses are normalized by the platform IP parser on both sides. Invalid rules fail configuration; invalid client identities are denied when filtering is enabled. Block rules take priority over allow rules.
+Firewall allow/block lists accept IPv4, IPv6 and CIDR rules. Compressed IPv6 and IPv4-mapped addresses are normalized by the platform IP parser on both sides. Invalid rules fail configuration; invalid client identities are denied when filtering is enabled. Client identities must be primitive strings: non-string values (including boxed strings, arrays and objects with a `trim` method) are treated as invalid identities without throwing, and exported rule matchers return `false` for non-string client or rule inputs. Block rules take priority over allow rules.
 
 ### Rate limiting (added in 0.3.3)
 

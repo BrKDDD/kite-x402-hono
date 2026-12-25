@@ -29,6 +29,7 @@ export function parseIpList(raw: string | undefined | null): string[] {
 function parseRule(
   rule: string,
 ): { address: string; family: "ipv4" | "ipv6"; prefix?: number } | null {
+  if (typeof rule !== "string") return null;
   const [address, prefix, extra] = rule.trim().split("/");
   const version = address ? isIP(address) : 0;
   if (
@@ -49,6 +50,7 @@ function parseRule(
  * Converts an IPv4 string (e.g. "192.168.1.1") to a 32-bit unsigned integer.
  */
 export function ipv4ToNumber(ip: string): number | null {
+  if (typeof ip !== "string") return null;
   const parts = ip.split(".");
   if (parts.length !== 4) return null;
 
@@ -66,6 +68,7 @@ export function ipv4ToNumber(ip: string): number | null {
  * Checks whether an IPv4 address falls within a given CIDR block (e.g. "10.0.0.0/8" or "192.168.1.1").
  */
 export function matchIpv4Cidr(ip: string, rule: string): boolean {
+  if (typeof ip !== "string" || typeof rule !== "string") return false;
   const parts = rule.split("/");
   const subnet = parts[0];
   const prefixStr = parts[1];
@@ -96,6 +99,7 @@ export function matchIpv4Cidr(ip: string, rule: string): boolean {
  * Matches IPv4, IPv6 and mapped addresses using the same parser on both sides.
  */
 export function matchesIpRule(clientIp: string, rule: string): boolean {
+  if (typeof clientIp !== "string" || typeof rule !== "string") return false;
   const client = clientIp.trim();
   const family = isIP(client);
   const parsed = parseRule(rule);
@@ -110,7 +114,7 @@ export function matchesIpRule(clientIp: string, rule: string): boolean {
 function parseClientIp(
   clientIp: string | null | undefined,
 ): { cleanIp: string; family: "ipv4" | "ipv6" } | null {
-  if (!clientIp) return null;
+  if (typeof clientIp !== "string") return null;
   const cleanIp = clientIp.trim();
   const version = isIP(cleanIp);
   if (!version) return null;
