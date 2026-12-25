@@ -141,3 +141,30 @@ test("native HTTP fetch waiting for headers obeys the deadline", async () => {
     await server.stop(true);
   }
 });
+
+test("elapsed deadline wins when a blocking fetch settles before timers run", async () => {
+  for (const outcome of ["response", "error"] as const) {
+    let signal: AbortSignal | undefined;
+    let discarded = 0;
+    const report = await checkPaymentChallenge(
+      { ...options, timeoutMs: 5 },
+      async (_url, init) => {
+        signal = init.signal!;
+        // Simulate synchronous work that prevents the deadline timer firing.
+        Bun.sleepSync(15);
+        if (outcome === "error") throw new Error("late error");
+        return new Response(
+          new ReadableStream({
+            cancel() {
+              discarded++;
+            },
+          }),
+        );
+      },
+    );
+    expect(report.code).toBe("timeout");
+    expect(report.status).toBeUndefined();
+    expect(signal!.aborted).toBe(true);
+    expect(discarded).toBe(outcome === "response" ? 1 : 0);
+  }
+});
