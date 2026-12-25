@@ -363,6 +363,8 @@ the process exits. If in-flight requests do not complete within `SHUTDOWN_TIMEOU
 
 ### Liveness probe and timing instrumentation (added in 0.3.3)
 
+See [Kubernetes probes](docs/kubernetes-probes.md) for an example that maps startup, liveness, and readiness to the gateway's HTTP endpoints.
+
 - `GET /livez`: Standard Kubernetes liveness probe that immediately returns `200 {"ok":true,"status":"alive"}` with `Cache-Control: no-store`. It requires zero network I/O and runs completely independently of facilitator availability, preventing container restart loops during transient facilitator downtime.
 - `X-Response-Time`: Measures total end-to-end request duration through the wrapper (formatted as `${ms}ms`), allowing cloud monitoring tools and browser dApps (via CORS `Access-Control-Expose-Headers`) to distinguish wrapper processing latency from upstream execution and on-chain payment settlement.
 
