@@ -476,6 +476,7 @@ microbenchmarks do not describe gateway or on-chain payment throughput.
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
 The optional `TrafficShaper` rejects queued work at or past its `queueTimeoutMs` deadline, even if the timer callback is delayed. The timeout applies only while waiting for a slot. Set it to `0` to disable it.
+Pass an `AbortSignal` as the third argument to `schedule(task, priority, signal)` to remove a cancelled caller's pending task and free its queue slot. A task that has already started owns its running cancellation policy.
 
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
 
