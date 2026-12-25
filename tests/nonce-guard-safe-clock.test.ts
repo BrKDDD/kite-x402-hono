@@ -1,6 +1,17 @@
+/**
+ * Regression tests for `PaymentNonceReplayGuard` clock handling.
+ *
+ * Every public clock argument (`now`) must be a finite, safe integer. Unsafe
+ * values such as `Number.MAX_VALUE`, `1e20`, or values beyond
+ * `Number.MAX_SAFE_INTEGER` can make deadline arithmetic collapse or lose
+ * precision, so the guard rejects them before mutating any state. These tests
+ * pin that contract across all public entry points and verify that rejected
+ * calls never poison later retention or lease ownership.
+ */
 import { expect, test } from "bun:test";
 import { PaymentNonceReplayGuard } from "../src/nonce-guard.js";
 
+/** Finite values that are not safe integers and must be rejected as clocks. */
 const unsafeTimes = [
   Number.MAX_VALUE,
   -Number.MAX_VALUE,
@@ -10,6 +21,7 @@ const unsafeTimes = [
   -1e20,
 ];
 
+/** `commit` must reject unsafe clocks without recording a consumed deadline. */
 test("unsafe finite clocks are rejected before a consumed deadline can collapse", () => {
   for (const now of unsafeTimes) {
     const guard = new PaymentNonceReplayGuard({ consumedTtlMs: 10 });
@@ -20,6 +32,7 @@ test("unsafe finite clocks are rejected before a consumed deadline can collapse"
   }
 });
 
+/** Read-only and acquire paths must reject unsafe clocks without side effects. */
 test("unsafe observations cannot poison later consumed retention", () => {
   for (const now of unsafeTimes) {
     const guard = new PaymentNonceReplayGuard({ consumedTtlMs: 10 });
@@ -37,6 +50,7 @@ test("unsafe observations cannot poison later consumed retention", () => {
   }
 });
 
+/** Every public entry point validates `now` before touching ownership state. */
 test("all public clock paths reject unsafe finite times without changing ownership", () => {
   for (const operation of [
     "acquire",
@@ -60,6 +74,7 @@ test("all public clock paths reject unsafe finite times without changing ownersh
   }
 });
 
+/** A lease owner's `commit` rejects unsafe clocks and keeps the lease active. */
 test("owner commit rejects unsafe finite times before replacing an active lease", () => {
   for (const now of unsafeTimes) {
     const guard = new PaymentNonceReplayGuard({ consumedTtlMs: 10 });
@@ -71,6 +86,7 @@ test("owner commit rejects unsafe finite times before replacing an active lease"
   }
 });
 
+/** Valid safe clocks, including fractional and near-boundary values, expire exactly. */
 test("safe finite clocks, including fractions near the upper bound, keep exact deadlines", () => {
   const guard = new PaymentNonceReplayGuard({ consumedTtlMs: 10 });
   guard.commit("fraction", "nonce", -1.5);
