@@ -6,6 +6,8 @@ export interface LoggerConfig {
   format?: LogFormat | undefined;
   enabled?: boolean | undefined;
   skipHealthz?: boolean | undefined;
+  /** Log a completed request with a null address if its custom IP resolver throws. */
+  logOnClientIpError?: boolean | undefined;
 }
 
 export interface AccessLogEntry {
@@ -81,6 +83,7 @@ export function createAccessLogger(
   const enabled = config.enabled ?? true;
   const format = config.format ?? "json";
   const skipHealthz = config.skipHealthz ?? true;
+  const logOnClientIpError = config.logOnClientIpError ?? false;
 
   if (!enabled) {
     return async (_c, next) => next();
@@ -119,6 +122,15 @@ export function createAccessLogger(
           ? Number(rawContentLength)
           : null;
 
+      let clientIp = incomingClientIp;
+      if (resolveClientIp) {
+        try {
+          clientIp = resolveClientIp(c);
+        } catch (error) {
+          if (!logOnClientIpError) throw error;
+        }
+      }
+
       const entry: AccessLogEntry = {
         timestamp: new Date().toISOString(),
         requestId: c.res.headers.get("x-request-id") ?? "unknown",
@@ -126,7 +138,7 @@ export function createAccessLogger(
         path,
         status: c.res.status,
         durationMs,
-        clientIp: resolveClientIp ? resolveClientIp(c) : incomingClientIp,
+        clientIp,
         contentLength,
         userAgent,
       };
