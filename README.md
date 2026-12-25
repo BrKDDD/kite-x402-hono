@@ -31,6 +31,7 @@ in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
 copy the URL the example prints into `UPSTREAM_URL`.
 Run `bun run example --help` to see the available port settings. Send `GET /healthz` directly to the example's loopback URL to check availability.
 Use `GET /fail` or `POST /fail` on the local example upstream to simulate a 503 response.
+Use `curl -N http://127.0.0.1:8081/events` against the example's port to inspect a finite UTF-8 event stream. This fixture provides two events for testing content type and body preservation.
 
 In another terminal in the same directory:
 

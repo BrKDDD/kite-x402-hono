@@ -29,6 +29,7 @@ bun run example
 然后把示例输出的 URL 填入 `UPSTREAM_URL`。
 运行 `bun run example --help` 可查看端口设置。向示例的回环地址发送 `GET /healthz` 可检查示例服务是否可用。
 向本地示例服务发送 `GET /fail` 或 `POST /fail` 可模拟 503 响应。
+通过 `curl -N http://127.0.0.1:8081/events` 访问示例端口，可查看包含两条 UTF-8 事件的有限事件流，用来核对内容类型和响应正文。
 
 在另一个终端启动代理：
 

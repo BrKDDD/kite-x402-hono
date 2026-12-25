@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
 
 const args = process.argv.slice(2);
 if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
@@ -22,6 +23,12 @@ if (!/^\d+$/.test(rawPort) || port > 65535) {
 }
 
 const app = new Hono();
+app.get("/events", (c) =>
+  streamSSE(c, async (stream) => {
+    await stream.writeSSE({ event: "preview", data: "你好 Kite", id: "1" });
+    await stream.writeSSE({ event: "done", data: "complete", id: "2" });
+  }),
+);
 app.get("/healthz", (c) => c.json({ ok: true }));
 app.get("/echo", (c) =>
   c.json({
