@@ -815,6 +815,9 @@ retry or payment is performed. This feature is Unreleased until separately publi
 `txHash` fields through normal JavaScript property lookup, including prototype
 getters and nonenumerable own properties. It snapshots each field once, validates
 and emits the same frozen copy, preserving existing enumerable extra fields.
+`payer` and `txHash` must be bare non-empty primitive strings: whitespace-only or
+leading/trailing-whitespace identifiers are rejected, and nullish or non-object
+events raise `Error("Invalid settlement event")` instead of a `TypeError`.
 An invalid own value still shadows an inherited value and is rejected. This is
 a synchronous in-process notification utility: listener errors propagate, and
 receiving an event does not authenticate a payment or prove chain settlement.
