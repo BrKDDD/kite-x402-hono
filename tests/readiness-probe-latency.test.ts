@@ -124,7 +124,7 @@ test("readiness elapsed latency measures rejected transport with a rewinding wal
     expect(snapshot.status).toBe("DOWN");
     expect(snapshot.targets.target).toMatchObject({
       healthy: false,
-      error: "Synthetic transport failure",
+      error: "Probe request failed",
       latencyMs: 7.25,
     });
     expect(snapshot.targets.target?.statusCode).toBeUndefined();

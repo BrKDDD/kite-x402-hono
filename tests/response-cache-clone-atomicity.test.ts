@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { ResponseCacheStore } from "../src/response-caching.js";
 
 /**
@@ -97,4 +97,39 @@ test("a stored entry is detached from caller-owned objects after a valid write",
   const retained = cache.get("paid");
   expect(retained?.status as unknown).toEqual({ code: 200 });
   expect(retained?.body).toBe("body");
+});
+
+test("a non-cloneable header value is rejected instead of silently stored", () => {
+  const cache = new ResponseCacheStore({ defaultTtlSeconds: 60 });
+  cache.set("paid", "original-body", 200, safeHeaders());
+
+  expectCloneFailure(() => cache.set("paid", "poison", 200, poisonHeaders()));
+
+  const retained = cache.get("paid");
+  expect(retained?.body).toBe("original-body");
+  expect(retained?.status).toBe(200);
+  expect(retained?.headers["content-type"]).toBe("application/json");
+});
+
+test("a failed insertion into an empty cache leaves no partial entry behind", () => {
+  const cache = new ResponseCacheStore({ defaultTtlSeconds: 60 });
+
+  expectCloneFailure(() => cache.set("paid", "poison", 200, poisonHeaders()));
+
+  expect(cache.get("paid")).toBeNull();
+});
+
+test("a failed replacement of an expired entry does not resurrect stale data", () => {
+  const clock = spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    const cache = new ResponseCacheStore({ defaultTtlSeconds: 1 });
+    const entry = cache.set("paid", "stale-body", 200, safeHeaders());
+    clock.mockReturnValue(entry.expiresAt);
+    expect(cache.get("paid")?.body).toBe("stale-body");
+    clock.mockReturnValue(entry.expiresAt + 1);
+    expectCloneFailure(() => cache.set("paid", "poison", 200, poisonHeaders()));
+    expect(cache.get("paid")).toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
 });

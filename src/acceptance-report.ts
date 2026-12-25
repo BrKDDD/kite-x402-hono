@@ -27,6 +27,21 @@ const names = {
   ],
   retries: ["cached_success", "upstream_recovery", "refused_nonce"],
 } as const;
+const expectedDeliveryEvents = new Map<string, readonly string[]>([
+  ["unpaid", []],
+  ["invalid_payment", ["verify"]],
+  ["success", ["verify", "upstream", "settle"]],
+  ["upstream_failure", ["verify", "upstream"]],
+  ["settlement_refused", ["verify", "upstream", "settle"]],
+  ["cached_success", ["verify", "upstream", "settle"]],
+  ["upstream_recovery", ["verify", "upstream", "verify", "upstream", "settle"]],
+  ["refused_nonce", ["verify", "upstream", "settle"]],
+]);
+const expectedRetryStatuses = new Map<string, readonly number[]>([
+  ["cached_success", [200, 200]],
+  ["upstream_recovery", [503, 200, 200]],
+  ["refused_nonce", [402, 402]],
+]);
 const checkReasons = [
   "passed",
   "missing",
@@ -49,6 +64,28 @@ export interface AcceptanceEvidence {
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+function matchesDeliveryEvents(name: string, events: unknown): boolean {
+  // Older saved assertions may omit the trace.
+  const expected = expectedDeliveryEvents.get(name);
+  if (events === undefined || expected === undefined) return true;
+  return (
+    Array.isArray(events) &&
+    events.length === expected.length &&
+    expected.every((event, index) => events[index] === event)
+  );
+}
+
+function matchesRetryStatuses(name: string, statuses: unknown): boolean {
+  // Older saved assertions may omit the status sequence.
+  const expected = expectedRetryStatuses.get(name);
+  if (statuses === undefined || expected === undefined) return true;
+  return (
+    Array.isArray(statuses) &&
+    statuses.length === expected.length &&
+    expected.every((status, index) => statuses[index] === status)
+  );
+}
 
 function parseArchivedJson(text: string): unknown {
   return JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -130,13 +167,20 @@ export function summarizeAcceptance(
       const matching = Array.isArray(input)
         ? input.filter((item) => object(item) && item.name === name)
         : [];
-      const result = matching.length === 1 ? matching[0].ok : undefined;
+      const assertion = matching.length === 1 ? matching[0] : undefined;
+      const result = assertion?.ok;
+      const invalidTrace =
+        result === true && !matchesDeliveryEvents(name, assertion?.events);
+      const invalidStatuses =
+        result === true &&
+        suite === "retries" &&
+        !matchesRetryStatuses(name, assertion?.statuses);
       const reason: AcceptanceCheckReason =
         matching.length === 0
           ? "missing"
           : matching.length > 1
             ? "duplicate"
-            : typeof result !== "boolean"
+            : typeof result !== "boolean" || invalidTrace || invalidStatuses
               ? "invalid_result"
               : result
                 ? "passed"
@@ -231,43 +275,51 @@ export async function runAcceptanceReport(): Promise<AcceptanceEvidence> {
   );
 }
 
+async function readSavedReport(path: string, suite: "Local" | "Delivery") {
+  try {
+    // Leave the BOM for parseArchivedJson to remove exactly once.
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    return parseArchivedJson(decoder.decode(await readFile(path)));
+  } catch {
+    throw new Error(
+      `${suite} acceptance report could not be read as UTF-8 JSON.`,
+    );
+  }
+}
+
 async function runCli(args: string[]): Promise<number> {
   const usage =
-    "Usage: bun dist/acceptance-report.js [--json | --help]\n       bun dist/acceptance-report.js --from-reports LOCAL_JSON DELIVERY_JSON [--json]";
+    "Usage: bun dist/acceptance-report.js [--json | --help | -h]\n       bun dist/acceptance-report.js --from-reports LOCAL_JSON DELIVERY_JSON [--json]";
+  const shortHelp = args.length === 1 && args[0] === "-h";
   const options = args.filter((arg) => arg !== "--json");
   const fromReports = options[0] === "--from-reports";
   if (
     fromReports
       ? options.length !== 3 ||
         options.slice(1).some((path) => !path || path.startsWith("--"))
-      : options.some((arg) => arg !== "--help")
+      : !shortHelp && options.some((arg) => arg !== "--help")
   ) {
     console.error(usage);
     return 1;
   }
-  if (args.includes("--help")) {
+  if (shortHelp || args.includes("--help")) {
     console.log(
-      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again.\n--json  Print the summary as JSON instead.`,
+      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again.\n--json  Print the summary as JSON instead.\n-h, --help  Print this help and exit.`,
     );
     return 0;
   }
   let report: AcceptanceEvidence;
   if (fromReports) {
     try {
-      // Leave the BOM for parseArchivedJson to remove exactly once.
-      const decoder = new TextDecoder("utf-8", {
-        fatal: true,
-        ignoreBOM: true,
-      });
-      const [local, delivery] = await Promise.all(
-        options.slice(1).map(async (path) => {
-          const bytes = await readFile(path);
-          return parseArchivedJson(decoder.decode(bytes));
-        }),
-      );
+      const local = await readSavedReport(options[1]!, "Local");
+      const delivery = await readSavedReport(options[2]!, "Delivery");
       report = summarizeAcceptance(local, delivery);
-    } catch {
-      console.error("Could not read the saved acceptance reports as JSON.");
+    } catch (error) {
+      console.error(
+        error instanceof Error
+          ? error.message
+          : "Invalid saved acceptance report.",
+      );
       return 1;
     }
   } else {

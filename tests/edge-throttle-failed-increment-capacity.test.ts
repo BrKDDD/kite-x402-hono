@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import { EdgeRateThrottler } from "../src/middleware/edge-rate-throttler.js";
 
+/**
+ * Verifies that backend failures and malformed counter responses do not
+ * consume client capacity in the throttler.
+ *
+ * The mock backend starts by throwing a connection error, then returns a
+ * non-numeric counter (NaN), and finally behaves normally. The throttler
+ * should propagate the first two errors without tracking the failed clients,
+ * leaving full capacity available for subsequent requests.
+ */
 test("transient backend errors and malformed counters do not exhaust client capacity", async () => {
   let mode: "throw" | "nan" | "ok" = "throw";
   const counts = new Map<string, number>();
@@ -34,6 +43,15 @@ test("transient backend errors and malformed counters do not exhaust client capa
   });
 });
 
+/**
+ * Verifies that concurrent requests for new clients are still counted against
+ * maxTrackedClients while their initial reservations are in flight.
+ *
+ * Two requests ("a" and "b") block inside the backend increment call. A third
+ * request ("c") arrives while both reservations are pending and must be
+ * rejected because the tracked-client limit of 2 is already reached. Once the
+ * pending increments resolve, both in-flight requests are allowed.
+ */
 test("in-flight new client reservations still enforce maxTrackedClients concurrently", async () => {
   let releaseA!: () => void;
   let releaseB!: () => void;

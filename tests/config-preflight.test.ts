@@ -12,6 +12,14 @@ const valid = {
   KITE_NETWORK: "testnet",
 };
 
+test("a nonnumeric port produces a PORT diagnostic", () => {
+  const report = checkConfig({ ...valid, PORT: "abc" });
+  expect(report.ok).toBe(false);
+  expect(report.scope).toBe("configuration-only");
+  expect(report.errors.map((error) => error.field)).toEqual(["PORT"]);
+  expect(formatConfigPreflight(report)).toContain("ERROR PORT:");
+});
+
 test("preflight aggregates errors without echoing input or credentials", () => {
   const input = {
     ...valid,
@@ -87,6 +95,48 @@ test("summary preserves exact Kite amounts and excludes endpoint and auth secret
   expect(JSON.stringify(report)).not.toContain("private-");
   expect(report.warnings).toEqual([]);
 });
+test("preflight explains a custom upstream header with no server value", () => {
+  for (const value of [undefined, "", "  "]) {
+    const report = checkConfig({
+      ...valid,
+      UPSTREAM_AUTH_HEADER: "  X-Private-Fixture  ",
+      UPSTREAM_AUTH_VALUE: value,
+    });
+    expect(report.ok).toBe(true);
+    expect(report.errors).toEqual([]);
+    expect(report.warnings.map((w) => w.field)).toEqual([
+      "UPSTREAM_AUTH_VALUE",
+    ]);
+    const text = formatConfigPreflight(report);
+    expect(text).toContain("UPSTREAM_AUTH_HEADER");
+    expect(text).toContain("removes");
+    expect(JSON.stringify(report).toLowerCase()).not.toContain(
+      "private-fixture",
+    );
+    expect(text.toLowerCase()).not.toContain("private-fixture");
+  }
+});
+
+test("preflight keeps default headers and configured credentials quiet", () => {
+  for (const extra of [
+    {},
+    { UPSTREAM_AUTH_HEADER: "  " },
+    { UPSTREAM_AUTH_HEADER: "  AuThOrIzAtIoN " },
+    {
+      UPSTREAM_AUTH_HEADER: "X-Private-Fixture",
+      UPSTREAM_AUTH_VALUE: "private-token",
+    },
+  ]) {
+    const report = checkConfig({ ...valid, ...extra });
+    expect(report.ok).toBe(true);
+    expect(report.warnings).toEqual([]);
+    expect(JSON.stringify(report).toLowerCase()).not.toContain("private-");
+    expect(formatConfigPreflight(report).toLowerCase()).not.toContain(
+      "private-",
+    );
+  }
+});
+
 test("operational warnings do not turn valid configuration into an error", () => {
   const report = checkConfig({
     ...valid,
@@ -232,4 +282,46 @@ test("maintenance diagnostics follow startup for explicit, blank and unset value
         : [],
     );
   }
+});
+
+test("preflight can require a warning-free configuration for CI", () => {
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  for (const [env, flags, expectedExit, expectedWarnings] of [
+    [{ ...valid, LOG_FORMAT: "plain" }, [], 0, 1],
+    [{ ...valid, LOG_FORMAT: "plain" }, ["--fail-on-warning"], 2, 1],
+    [{ ...valid, UPSTREAM_AUTH_HEADER: "X-Api-Key" }, [], 0, 1],
+    [
+      { ...valid, UPSTREAM_AUTH_HEADER: "X-Api-Key" },
+      ["--fail-on-warning"],
+      2,
+      1,
+    ],
+    [valid, ["--fail-on-warning"], 0, 0],
+    [{ ...valid, PORT: "0" }, ["--fail-on-warning"], 1, 0],
+  ] as const) {
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        "--no-env-file",
+        cli,
+        "--check-config",
+        "--json",
+        ...flags,
+      ],
+      { cwd: tmpdir(), env, stdout: "pipe", stderr: "pipe", timeout: 4000 },
+    );
+    expect(result.exitCode).toBe(expectedExit);
+    const report = JSON.parse(result.stdout.toString());
+    expect(report.ok).toBe(expectedExit !== 1);
+    expect(report.warnings).toHaveLength(expectedWarnings);
+  }
+  const misplaced = Bun.spawnSync(
+    [process.execPath, "--no-env-file", cli, "--fail-on-warning", "--json"],
+    { cwd: tmpdir(), env: {}, stdout: "pipe", stderr: "pipe", timeout: 4000 },
+  );
+  expect(misplaced.exitCode).toBe(1);
+  expect(JSON.parse(misplaced.stdout.toString())).toEqual({
+    ok: false,
+    error: "--fail-on-warning requires --check-config.",
+  });
 });

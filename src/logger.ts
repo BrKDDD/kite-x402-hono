@@ -59,18 +59,24 @@ export function formatLogEntry(
   format: LogFormat,
 ): string {
   if (format === "json") {
+    let record: object = entry;
     if (
-      typeof (entry as AccessLogEntry & { toJSON?: unknown }).toJSON ===
+      typeof (entry as AccessLogEntry & { toJSON?: unknown }).toJSON !==
       "function"
-    )
-      return JSON.stringify(entry);
-
-    // Add declared fields that object spread skips, including prototype getters.
-    const record: Record<string, unknown> = { ...entry };
-    for (const field of accessLogFields) {
-      if (!Object.hasOwn(record, field)) record[field] = entry[field];
+    ) {
+      // Add declared fields that object spread skips, including prototype getters.
+      const declaredFields: Record<string, unknown> = { ...entry };
+      for (const field of accessLogFields) {
+        if (!Object.hasOwn(declaredFields, field))
+          declaredFields[field] = entry[field];
+      }
+      record = declaredFields;
     }
-    return JSON.stringify(record);
+    // Unicode-aware line readers also split on NEL and Unicode separators.
+    return JSON.stringify(record).replace(
+      /[\u0085\u2028\u2029]/g,
+      (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
   }
 
   const { status, clientIp } = entry;
@@ -82,7 +88,12 @@ export function formatLogEntry(
   const clean = (value: string) =>
     Array.from(value, (ch) => {
       const code = ch.charCodeAt(0);
-      return code < 32 || (code >= 127 && code <= 159) ? "?" : ch;
+      return code < 32 ||
+        (code >= 127 && code <= 159) ||
+        code === 0x2028 ||
+        code === 0x2029
+        ? "?"
+        : ch;
     }).join("");
   const ipStr = clientIp ? ` (${clean(clientIp)})` : "";
   return `[${clean(entry.timestamp)}] ${statusStr} ${clean(entry.method)} ${clean(entry.path)} - ${entry.durationMs.toFixed(2)}ms${ipStr} [${clean(entry.requestId)}]`;
@@ -91,8 +102,7 @@ export function formatLogEntry(
 export function createAccessLogger(
   config: LoggerConfig = {},
   sink: (line: string) => void = console.log,
-  resolveClientIp: (c: Context) => string | null = (c) =>
-    extractClientIp(c.req.raw.headers),
+  resolveClientIp?: (c: Context) => string | null,
 ): MiddlewareHandler {
   const enabled = config.enabled ?? true;
   const format = config.format ?? "json";
@@ -109,6 +119,21 @@ export function createAccessLogger(
     }
 
     const start = performance.now();
+    // Downstream middleware may rewrite or remove incoming request headers.
+    let userAgent: string | null = null;
+    try {
+      userAgent = c.req.header("user-agent") ?? null;
+    } catch {
+      // An unavailable diagnostic field must not prevent request handling.
+    }
+    let incomingClientIp: string | null = null;
+    if (resolveClientIp === undefined) {
+      try {
+        incomingClientIp = extractClientIp(c.req.raw.headers);
+      } catch {
+        // An unavailable diagnostic field must not prevent request handling.
+      }
+    }
     await next();
     // 诊断字段准备与输出属于同一失败边界；应用执行仍在此边界之外。
     try {
@@ -127,9 +152,9 @@ export function createAccessLogger(
         path,
         status: c.res.status,
         durationMs,
-        clientIp: resolveClientIp(c),
+        clientIp: resolveClientIp ? resolveClientIp(c) : incomingClientIp,
         contentLength,
-        userAgent: c.req.header("user-agent") ?? null,
+        userAgent,
       };
 
       void Promise.resolve(sink(formatLogEntry(entry, format))).catch(() => {});

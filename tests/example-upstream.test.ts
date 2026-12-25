@@ -72,6 +72,11 @@ test("two example servers can run on independently assigned loopback ports", asy
     expect(new Set(urls.map((url) => url.port)).size).toBe(2);
     for (const url of urls) {
       expect(url.hostname).toBe("127.0.0.1");
+      const health = await fetch(new URL("/healthz", url), {
+        signal: AbortSignal.timeout(1000),
+      });
+      expect(health.status).toBe(200);
+      expect(await health.json()).toEqual({ ok: true });
       const response = await fetch(new URL("/echo?message=hello", url), {
         signal: AbortSignal.timeout(1000),
       });
@@ -81,6 +86,26 @@ test("two example servers can run on independently assigned loopback ports", asy
         method: "GET",
       });
     }
+    const payload = '{\n  "message": "你好 Kite"\n}\n';
+    const echo = await fetch(new URL("/echo", urls[0]!), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payload,
+      signal: AbortSignal.timeout(1000),
+    });
+    expect(echo.status).toBe(200);
+    expect(await echo.json()).toEqual({ body: payload, method: "POST" });
+
+    const failure = await fetch(new URL("/fail", urls[0]!), {
+      method: "POST",
+      body: '{"message":"hello"}',
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(1000),
+    });
+    expect(failure.status).toBe(503);
+    expect(await failure.json()).toEqual({
+      error: "demonstration_upstream_failure",
+    });
   } finally {
     servers.forEach((server) => server.kill());
     await Promise.all(servers.map((server) => server.exited));

@@ -26,6 +26,8 @@ type PendingRequest<T = any> = QueuedRequest<T> & { deadline?: number };
 export class TrafficShaper {
   private activeCount: number = 0;
   private queue: PendingRequest[] = [];
+  // Lower bound on pending deadlines. A dequeue can leave an early check.
+  private nextExpiryCheck = Infinity;
   private readonly config: Required<TrafficShaperConfig>;
 
   constructor(config: TrafficShaperConfig) {
@@ -75,9 +77,11 @@ export class TrafficShaper {
     }
 
     if (this.queue.length >= this.config.maxQueueDepth) {
-      throw new Error(
-        `TrafficShaper queue overflow (depth: ${this.queue.length})`,
-      );
+      this.reclaimExpired();
+      if (this.queue.length >= this.config.maxQueueDepth)
+        throw new Error(
+          `TrafficShaper queue overflow (depth: ${this.queue.length})`,
+        );
     }
 
     return new Promise<T>((resolve, reject) => {
@@ -100,6 +104,7 @@ export class TrafficShaper {
 
       if (this.config.queueTimeoutMs > 0) {
         item.deadline = performance.now() + this.config.queueTimeoutMs;
+        this.nextExpiryCheck = Math.min(this.nextExpiryCheck, item.deadline);
         item.timer = setTimeout(() => {
           const idx = this.queue.indexOf(item);
           if (idx !== -1) {
@@ -108,6 +113,25 @@ export class TrafficShaper {
           }
         }, this.config.queueTimeoutMs);
       }
+    });
+  }
+
+  private reclaimExpired() {
+    if (this.nextExpiryCheck === Infinity) return;
+    const now = performance.now();
+    if (now < this.nextExpiryCheck) return;
+
+    // Priority order can put expired entries anywhere in the queue.
+    this.nextExpiryCheck = Infinity;
+    this.queue = this.queue.filter((item) => {
+      if (item.deadline === undefined) return true;
+      if (now >= item.deadline) {
+        clearTimeout(item.timer);
+        item.reject(this.queueTimeoutError());
+        return false;
+      }
+      this.nextExpiryCheck = Math.min(this.nextExpiryCheck, item.deadline);
+      return true;
     });
   }
 

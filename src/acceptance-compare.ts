@@ -7,7 +7,7 @@ import {
 } from "./acceptance-comparison.js";
 
 const usage =
-  "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON [--json]";
+  "Usage: bun dist/acceptance-compare.js BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON [--json] [--fail-on-regression] [--require-current-pass]";
 
 async function readSummary(path: string, side: "Baseline" | "Current") {
   let text: string;
@@ -34,6 +34,24 @@ function formatStatusChange(
   change: AcceptanceOutcomeComparison["overall"],
 ): string {
   return `${resultLabel(change.before)} -> ${resultLabel(change.after)} (${change.change.toUpperCase()})`;
+}
+
+function escapeHumanCheckName(name: string): string {
+  return (
+    name
+      // Escape literal backslashes before introducing escapes for controls.
+      .replace(/\\/g, "\\\\")
+      .replace(/\r\n/g, "\\r\\n")
+      .replace(/\r/g, "\\r")
+      .replace(/\n/g, "\\n")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029")
+      // Escape remaining C0/C1 controls (for example ESC, BEL and C1 CSI) so an
+      // untrusted check name cannot inject terminal control sequences.
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, (ch) => {
+        return `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+      })
+  );
 }
 
 export function formatAcceptanceComparison(
@@ -81,7 +99,7 @@ export function formatAcceptanceComparison(
         ? `${resultLabel(check.after.ok)} / ${check.after.reason}`
         : "absent";
       lines.push(
-        `- ${check.suite} / ${check.name}: ${check.change} (${before} -> ${after})`,
+        `- ${check.suite} / ${escapeHumanCheckName(check.name)}: ${check.change} (${before} -> ${after})`,
       );
     }
   }
@@ -89,14 +107,17 @@ export function formatAcceptanceComparison(
 }
 
 async function runCli(args: string[]): Promise<number> {
-  if (args.length === 1 && args[0] === "--help") {
+  if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     console.log(
-      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.`,
+      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.\n--fail-on-regression  Exit 2 if the overall result, a suite or a check changed from PASS to FAIL.\n--require-current-pass  Exit 2 if current.ok is false, including persistent failures.\n-h, --help  Print this help and exit.\nCompleted comparisons otherwise exit 0. Invalid arguments or inputs exit 1.`,
     );
     return 0;
   }
   const jsonOutput = args.includes("--json");
-  const paths = args.filter((argument) => argument !== "--json");
+  const failOnRegression = args.includes("--fail-on-regression");
+  const requireCurrentPass = args.includes("--require-current-pass");
+  const flags = ["--json", "--fail-on-regression", "--require-current-pass"];
+  const paths = args.filter((argument) => !flags.includes(argument));
   const [baselinePath, currentPath] = paths;
   if (
     paths.length !== 2 ||
@@ -129,6 +150,16 @@ async function runCli(args: string[]): Promise<number> {
             checks,
           ),
     );
+    if (requireCurrentPass && !current.ok) return 2;
+    if (
+      failOnRegression &&
+      (outcomes.overall.change === "regressed" ||
+        Object.values(outcomes.suites).some(
+          (suite) => suite.change === "regressed",
+        ) ||
+        checks.some((check) => check.change === "regressed"))
+    )
+      return 2;
     return 0;
   } catch (error) {
     console.error(

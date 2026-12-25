@@ -30,6 +30,38 @@ export interface DeliveryAcceptanceReport {
   }[];
 }
 
+function hasNoStore(value: string | null): boolean {
+  if (value === null) return false;
+  let start = 0;
+  let quoted = false;
+  let found = false;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (quoted && ch === "\\") i++;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === ",") {
+      found ||= value.slice(start, i).trim().toLowerCase() === "no-store";
+      start = i + 1;
+    }
+  }
+  return (
+    !quoted && (found || value.slice(start).trim().toLowerCase() === "no-store")
+  );
+}
+
+function matchesSimulatedSettlement(receipt: string | null): boolean {
+  if (!receipt) return false;
+  try {
+    const settlement = JSON.parse(Buffer.from(receipt, "base64").toString());
+    return (
+      settlement?.success === true &&
+      settlement.transaction === "simulation-not-a-chain-transaction"
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Local synthetic fixtures only. No cryptographic verification or chain calls. */
 export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport> {
   const retries: DeliveryAcceptanceReport["retries"] = [];
@@ -109,16 +141,15 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
         });
       let response = await request();
       const encoded = response.headers.get("payment-required");
+      // The initial body is unused, including when the challenge is invalid.
+      try {
+        void response.body?.cancel().catch(() => {});
+      } catch {
+        /* best effort */
+      }
       if (response.status !== 402 || !encoded || events.length) {
         status = response.status;
         throw new Error("Invalid initial challenge");
-      }
-      // Best effort: cleanup of a response we already inspected must not
-      // replace the challenge diagnostic we just established.
-      try {
-        await response.body?.cancel();
-      } catch {
-        /* best effort */
       }
       if (name === "unpaid") {
         status = response.status;
@@ -167,15 +198,12 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
           JSON.stringify(events) === JSON.stringify(expectedEvents);
         if (name === "success") {
           const receipt = response.headers.get("payment-response");
-          const settlement = receipt
-            ? JSON.parse(Buffer.from(receipt, "base64").toString())
-            : null;
           ok &&=
             body ===
               JSON.stringify({ result: "synthetic-protected-content" }) &&
-            settlement?.success === true &&
-            settlement.transaction === "simulation-not-a-chain-transaction" &&
-            !!response.headers.get("cache-control")?.includes("no-store");
+            !response.headers.has("idempotent-replayed") &&
+            matchesSimulatedSettlement(receipt) &&
+            hasNoStore(response.headers.get("cache-control"));
         } else {
           ok &&= !body.includes("synthetic-protected-content");
           if (name === "upstream_failure")
@@ -219,6 +247,7 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
 
             const recoveredUpstream =
               delivered &&
+              matchesSimulatedSettlement(receipt) &&
               !retry.headers.has("idempotent-replayed") &&
               JSON.stringify(events) ===
                 JSON.stringify([...before, "verify", "upstream", "settle"]);
@@ -307,11 +336,13 @@ export function formatDeliveryReport(report: DeliveryAcceptanceReport): string {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const usage = "Usage: bun dist/delivery-acceptance.js [--json | --help]";
-  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+  const usage = "Usage: bun dist/delivery-acceptance.js [--json | --help | -h]";
+  if (
+    args.some((arg) => arg !== "--json" && arg !== "--help" && arg !== "-h")
+  ) {
     console.error(usage);
     process.exitCode = 1;
-  } else if (args.includes("--help")) {
+  } else if (args.includes("--help") || args.includes("-h")) {
     console.log(
       `${usage}\nRun simulated payment delivery and retry checks.\n--json  Print the scenario results as JSON.`,
     );

@@ -62,7 +62,8 @@ export async function checkPaymentChallenge(
   if (
     url.username ||
     url.password ||
-    url.hash ||
+    // The serialized URL retains # for empty fragments, unlike url.hash.
+    url.href.includes("#") ||
     !["https:", "http:"].includes(url.protocol) ||
     (url.protocol === "http:" &&
       !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
@@ -73,17 +74,20 @@ export async function checkPaymentChallenge(
   const chain = resolveNetwork(options.expectedNetwork);
   if (!chain)
     throw new Error("Select an expected Kite mainnet or testnet network.");
-  if (!amount(options.expectedAmount))
+  // Accessors can return different values on each read. Compare the values we validate.
+  const expectedAmount = options.expectedAmount;
+  if (!amount(expectedAmount))
     throw new Error(
       "Expected amount must be a canonical positive uint256 atomic amount.",
     );
-  if (!address(options.expectedPayTo))
+  const payTo = options.expectedPayTo;
+  if (!address(payTo))
     throw new Error("Expected recipient must be a nonzero EVM address.");
+  const expectedPayTo = payTo.toLowerCase();
   const timeoutMs = options.timeoutMs ?? 5000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000)
     throw new Error("Challenge timeout must be 1–300000 milliseconds.");
-  const method = options.method === undefined ? "GET" : options.method;
-  const jsonBody = options.jsonBody;
+  const { method = "GET", jsonBody } = options;
   if (method !== "GET" && method !== "POST")
     throw new Error("Challenge method must be GET or POST.");
   if (jsonBody !== undefined) {
@@ -100,9 +104,6 @@ export async function checkPaymentChallenge(
       throw new Error("JSON body must contain valid JSON.");
     }
   }
-  // Snapshot policy before awaiting remote input.
-  const expectedAmount = options.expectedAmount;
-  const expectedPayTo = options.expectedPayTo.toLowerCase();
   const controller = new AbortController();
   const signal = options.signal;
   let stopped: "timeout" | "cancelled" | undefined;
@@ -124,6 +125,11 @@ export async function checkPaymentChallenge(
     } catch {
       /* best effort */
     }
+  };
+  const deadline = performance.now() + timeoutMs;
+  const checkDeadline = () => {
+    // Promise reactions can run before a delayed timer after synchronous work.
+    if (!stopped && performance.now() >= deadline) stop("timeout");
   };
   const timer = setTimeout(() => stop("timeout"), timeoutMs);
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -148,8 +154,11 @@ export async function checkPaymentChallenge(
         method,
         credentials: "omit",
         redirect: "manual",
+        cache: "no-store",
         headers: {
           Accept: "application/json",
+          // Revalidate stored challenges after price or recipient changes.
+          "Cache-Control": "no-cache, no-store",
           ...(jsonBody !== undefined
             ? { "Content-Type": "application/json" }
             : {}),
@@ -158,6 +167,7 @@ export async function checkPaymentChallenge(
         signal: controller.signal,
       }),
     ).then((value) => {
+      checkDeadline();
       // A non-cooperative fetch may return after this function already finished.
       if (stopped) {
         discard(value);
@@ -221,6 +231,7 @@ export async function checkPaymentChallenge(
     const match = alternatives.find((entry) => entry.code === "ok");
     return match ? report("ok", match.index) : report(alternatives[0]!.code);
   } catch {
+    if (!response) checkDeadline();
     return report(stopped ?? (response ? "invalid_challenge" : "unreachable"));
   } finally {
     clearTimeout(timer);

@@ -12,7 +12,8 @@ payment signatures, authorization headers, full request bodies or `.env`.
 This is a bounded-response template, not a hardened multi-tenant API gateway.
 An upstream can perform an action before settlement fails. Idempotency and
 reconciliation for such actions must be provided by the upstream/application.
-Do not automatically retry an indeterminate settlement.
+Do not automatically retry an indeterminate settlement; treat it as a manual
+reconciliation case instead.
 
 Report security issues using GitHub's private vulnerability reporting when
 enabled; do not publish credentials or exploitable details in public issues.

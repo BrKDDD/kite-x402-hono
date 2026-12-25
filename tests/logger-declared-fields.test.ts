@@ -68,3 +68,20 @@ test("JSON access logs retain extension fields and custom serializers", () => {
   };
   expect(formatLogEntry(custom, "json")).toBe(JSON.stringify(custom));
 });
+
+test("structural and custom JSON access logs keep Unicode line boundaries escaped", () => {
+  const requestId = "probe\u0085part\u2028line\u2029section";
+  const structural = { ...expected, requestId };
+  Object.defineProperty(structural, "requestId", { enumerable: false });
+  const custom = {
+    ...expected,
+    toJSON() {
+      return { requestId };
+    },
+  };
+  for (const entry of [structural, custom]) {
+    const output = formatLogEntry(entry, "json");
+    expect(output).not.toMatch(/[\u0085\u2028\u2029]/);
+    expect(JSON.parse(output).requestId).toBe(requestId);
+  }
+});

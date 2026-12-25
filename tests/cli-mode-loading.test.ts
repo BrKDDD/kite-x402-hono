@@ -73,12 +73,123 @@ async function run(args: string[], cli = join(fixture, "cli.ts")) {
   }
 }
 
-test("help does not load the server module", async () => {
-  const result = await run(["--help"]);
+async function runHelp(env: Record<string, string>): Promise<{
+  stdout: string;
+  stderr: string;
+  code: number;
+}> {
+  const child = Bun.spawn(
+    [process.execPath, "--no-env-file", join(fixture, "cli.ts"), "--help"],
+    {
+      cwd: fixture,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const timer = setTimeout(() => child.kill(), 4000);
+  try {
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout as ReadableStream).text(),
+      new Response(child.stderr as ReadableStream).text(),
+      child.exited,
+    ]);
+    return { stdout, stderr, code };
+  } finally {
+    clearTimeout(timer);
+    child.kill();
+  }
+}
+
+const requiredKeys = ["PAY_TO", "UPSTREAM_URL"] as const;
+const optionalKeys = [
+  "KITE_NETWORK",
+  "PRICE_USD",
+  "SERVICE_DESCRIPTION",
+  "PORT",
+  "FACILITATOR_URL",
+  "UPSTREAM_AUTH_HEADER",
+  "UPSTREAM_AUTH_VALUE",
+  "UPSTREAM_TIMEOUT_MS",
+  "MAX_BODY_BYTES",
+  "MAX_CONCURRENT_REQUESTS",
+  "FACILITATOR_TIMEOUT_MS",
+  "CORS_ORIGIN",
+  "SHUTDOWN_TIMEOUT_MS",
+  "MAINTENANCE_MODE",
+  "RATE_LIMIT_RPS",
+  "RATE_LIMIT_BURST",
+  "FIREWALL_ALLOWLIST",
+  "FIREWALL_BLOCKLIST",
+  "TRUST_PROXY_HEADERS",
+  "TRUSTED_PROXY_CIDRS",
+  "LOG_FORMAT",
+  "LOG_ENABLED",
+] as const;
+
+function helpKeys(stdout: string, group: string): string[] {
+  const line = stdout
+    .split(/\r?\n/)
+    .find((candidate) => candidate.startsWith(`${group}:`));
+  if (!line) throw new Error(`Missing ${group} help group`);
+  return line
+    .slice(group.length + 1)
+    .split(",")
+    .map((key) => key.trim());
+}
+
+test("help does not load the server module and lists config names by group", async () => {
+  const result = await runHelp({});
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("Usage: kite-x402-hono");
   expect(result.stderr).toBe("");
-});
+  const required = helpKeys(result.stdout, "Required");
+  const optional = helpKeys(result.stdout, "Optional");
+  expect(required).toEqual([...requiredKeys]);
+  expect(optional).toEqual([...optionalKeys]);
+  expect(required.filter((key) => optional.includes(key))).toEqual([]);
+  expect([...required, ...optional]).toHaveLength(
+    requiredKeys.length + optionalKeys.length,
+  );
+  expect(new Set([...required, ...optional]).size).toBe(
+    requiredKeys.length + optionalKeys.length,
+  );
+}, 15000);
+
+test("help ignores merchant configuration and never echoes synthetic secrets", async () => {
+  const empty = await runHelp({});
+  const configured = await runHelp({
+    PAY_TO: "0x1234567890123456789012345678901234567890",
+    UPSTREAM_URL: "http://localhost:8081",
+    KITE_NETWORK: "testnet",
+    PRICE_USD: "0.001",
+    SERVICE_DESCRIPTION: "SYNTHETIC_SERVICE_DESCRIPTION",
+    PORT: "8080",
+    FACILITATOR_URL: "http://localhost:8090/v2",
+    UPSTREAM_AUTH_HEADER: "X-Synthetic-Auth",
+    UPSTREAM_AUTH_VALUE: "SYNTHETIC_UPSTREAM_AUTH_VALUE",
+    UPSTREAM_TIMEOUT_MS: "10000",
+    MAX_BODY_BYTES: "1048576",
+    MAX_CONCURRENT_REQUESTS: "64",
+    FACILITATOR_TIMEOUT_MS: "90000",
+    CORS_ORIGIN: "https://SYNTHETIC_CORS.example",
+    SHUTDOWN_TIMEOUT_MS: "10000",
+    MAINTENANCE_MODE: "true",
+    RATE_LIMIT_RPS: "100",
+    RATE_LIMIT_BURST: "200",
+    FIREWALL_ALLOWLIST: "SYNTHETIC_FIREWALL_ALLOWLIST",
+    FIREWALL_BLOCKLIST: "2001:db8::/32",
+    TRUST_PROXY_HEADERS: "true",
+    TRUSTED_PROXY_CIDRS: "127.0.0.1",
+    LOG_FORMAT: "dev",
+    LOG_ENABLED: "false",
+  });
+  expect(configured).toEqual(empty);
+  expect(configured.code).toBe(0);
+  expect(configured.stderr).toBe("");
+  expect(configured.stdout).not.toContain("SYNTHETIC_");
+}, 30000);
+
 test("version reads the manifest next to the executable without loading the server", async () => {
   const packageDir = join(fixture, "package");
   const dist = join(packageDir, "dist");

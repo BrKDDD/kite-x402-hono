@@ -2,29 +2,42 @@ import { test, expect } from "bun:test";
 import { Hono } from "hono";
 import { createSchemeValidator } from "../src/middleware/scheme-validator.js";
 
+const POLICY_ERROR = "payment_policy_not_satisfied";
+
+function makeValidatorApp(options: {
+  facilitatorRequired: boolean;
+  facilitatorVerified: unknown;
+}): Hono {
+  const app = new Hono();
+  app.use(
+    "*",
+    createSchemeValidator(
+      {
+        acceptedSchemes: ["exact"],
+        minAmountUsd: 1,
+        facilitatorRequired: options.facilitatorRequired,
+      },
+      () => ({
+        scheme: "exact",
+        amountUsd: 1,
+        facilitatorVerified: options.facilitatorVerified as boolean,
+      }),
+    ),
+  );
+  app.get("/", (c) => c.text("accepted"));
+  return app;
+}
+
 test.each(["false", "true", 1, {}, []])(
   "required verification rejects a non-boolean flag %j",
   async (flag) => {
-    const app = new Hono();
-    app.use(
-      "*",
-      createSchemeValidator(
-        {
-          acceptedSchemes: ["exact"],
-          minAmountUsd: 1,
-          facilitatorRequired: true,
-        },
-        () => ({
-          scheme: "exact",
-          amountUsd: 1,
-          facilitatorVerified: flag as unknown as boolean,
-        }),
-      ),
-    );
-    app.get("/", (c) => c.text("accepted"));
+    const app = makeValidatorApp({
+      facilitatorRequired: true,
+      facilitatorVerified: flag,
+    });
     const response = await app.request("http://localhost/");
     expect(response.status).toBe(402);
-    expect((await response.json()).error).toBe("payment_policy_not_satisfied");
+    expect((await response.json()).error).toBe(POLICY_ERROR);
   },
 );
 
@@ -34,23 +47,10 @@ test("boolean verification and an optional facilitator retain their intended beh
     [true, false, 402],
     [false, false, 200],
   ] as const) {
-    const app = new Hono();
-    app.use(
-      "*",
-      createSchemeValidator(
-        {
-          acceptedSchemes: ["exact"],
-          minAmountUsd: 1,
-          facilitatorRequired: required,
-        },
-        () => ({
-          scheme: "exact",
-          amountUsd: 1,
-          facilitatorVerified: verified,
-        }),
-      ),
-    );
-    app.get("/", (c) => c.text("accepted"));
+    const app = makeValidatorApp({
+      facilitatorRequired: required,
+      facilitatorVerified: verified,
+    });
     expect((await app.request("http://localhost/")).status).toBe(status);
   }
 });

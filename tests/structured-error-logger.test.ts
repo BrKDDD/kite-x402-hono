@@ -59,3 +59,37 @@ test("logging failures do not escape the error handler", async () => {
   });
   expect((await app.request("/fail")).status).toBe(500);
 });
+
+test("the logger does not expose a non-Error value passed to the handler", async () => {
+  const logs: string[] = [];
+  const app = new Hono();
+  const handler = structuredErrorLogger({
+    includeStack: true,
+    sink: (line) => logs.push(line),
+  });
+  // Hono only dispatches Error instances to onError.
+  app.get("/throw-string", (c) =>
+    handler("secret-string-value" as unknown as Error, c),
+  );
+  const response = await app.request("/throw-string", {
+    headers: { "x-request-id": "client-456" },
+  });
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({
+    error: "internal_error",
+    requestId: "client-456",
+  });
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).not.toContain("secret-string-value");
+});
+
+test("blank request identifiers are replaced with a generated id", async () => {
+  const { app, logs } = fixture();
+  const response = await app.request("/fail", {
+    headers: { "x-request-id": "   " },
+  });
+  const body = await response.json();
+  expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(response.headers.get("x-request-id")).toBe(body.requestId);
+  expect(JSON.parse(logs[0]!).requestId).toBe(body.requestId);
+});

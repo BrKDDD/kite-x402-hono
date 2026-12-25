@@ -22,6 +22,7 @@ if (!/^\d+$/.test(rawPort) || port > 65535) {
 }
 
 const app = new Hono();
+app.get("/healthz", (c) => c.json({ ok: true }));
 app.get("/echo", (c) =>
   c.json({
     message: c.req.query("message") ?? "Hello from Kite",
@@ -31,7 +32,7 @@ app.get("/echo", (c) =>
 app.post("/echo", async (c) =>
   c.json({ body: await c.req.text(), method: c.req.method }),
 );
-app.get("/fail", (c) =>
+app.on(["GET", "POST"], "/fail", (c) =>
   c.json({ error: "demonstration_upstream_failure" }, 503),
 );
 try {

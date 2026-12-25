@@ -193,11 +193,312 @@ test("compare CLI human output summarizes unchanged checks without listing each 
   }
 });
 
+test("compare CLI escapes control characters only in human changed-check names", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-escaped-"));
+  try {
+    const names = [
+      "line\nfeed",
+      "line\\nfeed",
+      "carriage\rreturn",
+      "crlf\r\npair",
+      "line\u2028separator",
+      "line\\u2028separator",
+      "paragraph\u2029separator",
+      "normal_name",
+    ];
+    const baseline = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: names.map((name) => ({
+        suite: "diagnostics",
+        name,
+        ok: true,
+        reason: "passed",
+      })),
+    };
+    const current = {
+      ...baseline,
+      ok: false,
+      suites: { diagnostics: false, delivery: true },
+      checks: baseline.checks.map((check) => ({
+        ...check,
+        ok: false,
+        reason: "assertion_failed",
+      })),
+    };
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(current));
+
+    const human = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--fail-on-regression",
+    );
+    expect(human.code).toBe(2);
+    expect(human.stdout).toContain("- diagnostics / line\\nfeed:");
+    expect(human.stdout).toContain("- diagnostics / line\\\\nfeed:");
+    expect(human.stdout).toContain("- diagnostics / carriage\\rreturn:");
+    expect(human.stdout).toContain("- diagnostics / crlf\\r\\npair:");
+    expect(human.stdout).toContain("- diagnostics / line\\u2028separator:");
+    expect(human.stdout).toContain("- diagnostics / line\\\\u2028separator:");
+    expect(human.stdout).toContain(
+      "- diagnostics / paragraph\\u2029separator:",
+    );
+    expect(human.stdout).toContain("- diagnostics / normal_name:");
+    expect(
+      human.stdout.split("\n").filter((line) => line.includes("diagnostics /"))
+        .length,
+    ).toBe(names.length);
+    expect(human.stdout).not.toContain("line\nfeed");
+    expect(human.stdout).not.toContain("carriage\rreturn");
+
+    const json = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--json",
+    );
+    expect(json.code).toBe(0);
+    expect(
+      JSON.parse(json.stdout)
+        .checks.map((check: { name: string }) => check.name)
+        .sort(),
+    ).toEqual([...names].sort());
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("CI mode distinguishes regressions from recovery, existing failures and input errors", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-ci-"));
+  try {
+    const passing = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: [
+        {
+          suite: "diagnostics",
+          name: "unpaid_challenge_matches",
+          ok: true,
+          reason: "passed",
+        },
+      ],
+    };
+    const failedSuite = {
+      ...passing,
+      ok: false,
+      suites: { diagnostics: false, delivery: true },
+    };
+    const failedCheck = {
+      ...failedSuite,
+      checks: failedSuite.checks.map((check) => ({
+        ...check,
+        ok: false,
+        reason: "assertion_failed",
+      })),
+    };
+    const bothFailed = {
+      ...failedSuite,
+      suites: { diagnostics: false, delivery: false },
+    };
+    for (const [path, summary] of Object.entries({
+      passing,
+      failedSuite,
+      failedCheck,
+      bothFailed,
+    })) {
+      writeFileSync(join(directory, path), JSON.stringify(summary));
+    }
+    const compare = (before: string, after: string) =>
+      runCompare(directory, "--fail-on-regression", before, after, "--json");
+    for (const [before, after] of [
+      ["passing", "failedSuite"],
+      ["failedSuite", "bothFailed"],
+      ["failedSuite", "failedCheck"],
+    ] as const) {
+      const result = compare(before, after);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toBe(
+        runCompare(directory, before, after, "--json").stdout,
+      );
+    }
+    expect(compare("failedCheck", "passing").code).toBe(0);
+    expect(compare("failedCheck", "failedCheck").code).toBe(0);
+    expect(compare("passing", "passing").code).toBe(0);
+    const strict = (after: string, ...flags: string[]) =>
+      runCompare(
+        directory,
+        "failedCheck",
+        after,
+        "--require-current-pass",
+        ...flags,
+      );
+    const persistent = strict("failedCheck", "--json");
+    expect(persistent.code).toBe(2);
+    expect(persistent.stdout).toBe(
+      compare("failedCheck", "failedCheck").stdout,
+    );
+    expect(strict("passing").code).toBe(0);
+    expect(strict("failedSuite").code).toBe(2);
+    expect(strict("failedCheck", "--fail-on-regression").code).toBe(2);
+    expect(strict("missing").code).toBe(1);
+    const readable = runCompare(
+      directory,
+      "passing",
+      "failedSuite",
+      "--fail-on-regression",
+    );
+    expect(readable.code).toBe(2);
+    expect(readable.stdout).toContain("diagnostics: PASS -> FAIL (REGRESSED)");
+    for (const side of ["Baseline", "Current"]) {
+      const invalid =
+        side === "Baseline"
+          ? compare("missing", "passing")
+          : compare("passing", "missing");
+      expect(invalid.code).toBe(1);
+      expect(invalid.stdout).toBe("");
+      expect(invalid.stderr).toContain(side);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("compare help succeeds and an incomplete invocation fails", () => {
   const help = runCompare(tmpdir(), "--help");
   expect(help.code).toBe(0);
   expect(help.stdout).toContain("BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON");
   expect(help.stdout).toContain("--json");
+  expect(help.stdout).toContain("--require-current-pass");
+  expect(help.stdout).toContain("-h");
   expect(help.stderr).toBe("");
   expect(runCompare(tmpdir(), "baseline.json").code).toBe(1);
+});
+
+test("compare CLI escapes non-line C0 and C1 control characters in human output", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-control-"));
+  try {
+    const names = [
+      "ansi\u001b[31mred\u001b[0mreset",
+      "bell\u0007tone",
+      "tab\there",
+      "c1\u009bcsi",
+      "del\u007fchar",
+      "nul\u0000char",
+      "normal_name",
+    ];
+    const baseline = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: names.map((name) => ({
+        suite: "diagnostics",
+        name,
+        ok: true,
+        reason: "passed",
+      })),
+    };
+    const current = {
+      ...baseline,
+      ok: false,
+      suites: { diagnostics: false, delivery: true },
+      checks: baseline.checks.map((check) => ({
+        ...check,
+        ok: false,
+        reason: "assertion_failed",
+      })),
+    };
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(current));
+
+    const human = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--fail-on-regression",
+    );
+    expect(human.code).toBe(2);
+    expect(human.stderr).toBe("");
+    for (const escaped of [
+      "ansi\\u001b[31mred\\u001b[0mreset",
+      "bell\\u0007tone",
+      "tab\\u0009here",
+      "c1\\u009bcsi",
+      "del\\u007fchar",
+      "nul\\u0000char",
+    ])
+      expect(human.stdout).toContain(`- diagnostics / ${escaped}:`);
+    expect(human.stdout).toContain("- diagnostics / normal_name:");
+    for (const raw of ["\u001b", "\u0007", "\t", "\u009b", "\u007f", "\u0000"])
+      expect(human.stdout).not.toContain(raw);
+
+    const json = runCompare(
+      directory,
+      "baseline.json",
+      "current.json",
+      "--json",
+    );
+    expect(json.code).toBe(0);
+    expect(
+      JSON.parse(json.stdout)
+        .checks.map((check: { name: string }) => check.name)
+        .sort(),
+    ).toEqual([...names].sort());
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+test("lone -h aliases compare help without changing mixed arguments", () => {
+  const help = runCompare(tmpdir(), "--help");
+  const short = runCompare(tmpdir(), "-h");
+  expect(short).toEqual(help);
+  expect(short.stdout).not.toContain("Acceptance comparison");
+
+  const mixed = runCompare(tmpdir(), "-h", "--json");
+  expect(mixed.code).toBe(1);
+  expect(mixed.stdout).toBe("");
+  expect(mixed.stderr).toContain("Usage:");
+});
+
+test("compare accepts a file named -h in either summary path position", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-h-"));
+  try {
+    const baseline = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+      checks: [
+        {
+          suite: "diagnostics",
+          name: "unpaid_challenge_matches",
+          ok: true,
+          reason: "passed",
+        },
+      ],
+    };
+    writeFileSync(join(directory, "-h"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "current.json"), JSON.stringify(baseline));
+
+    const baselinePath = runCompare(directory, "-h", "current.json", "--json");
+    expect(baselinePath.code).toBe(0);
+    expect(baselinePath.stderr).toBe("");
+    expect(JSON.parse(baselinePath.stdout).baseline.ok).toBe(true);
+
+    writeFileSync(join(directory, "baseline.json"), JSON.stringify(baseline));
+    writeFileSync(join(directory, "-h"), JSON.stringify(baseline));
+    const currentPath = runCompare(directory, "baseline.json", "-h", "--json");
+    expect(currentPath.code).toBe(0);
+    expect(currentPath.stderr).toBe("");
+    expect(JSON.parse(currentPath.stdout).current.ok).toBe(true);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

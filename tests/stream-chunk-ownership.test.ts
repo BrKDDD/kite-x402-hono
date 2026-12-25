@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { BodyTooLarge, readLimited } from "../src/proxy.js";
 
+const encoder = new TextEncoder();
+
+function encodeInto(buffer: Uint8Array, text: string): Uint8Array {
+  buffer.set(encoder.encode(text));
+  return buffer;
+}
+
 function reusedChunks(buffer: Uint8Array, texts: string[]) {
   let index = 0;
   return new ReadableStream<Uint8Array>(
@@ -10,8 +17,7 @@ function reusedChunks(buffer: Uint8Array, texts: string[]) {
           controller.close();
           return;
         }
-        buffer.set(new TextEncoder().encode(texts[index++]!));
-        controller.enqueue(buffer);
+        controller.enqueue(encodeInto(buffer, texts[index++]!));
       },
     },
     { highWaterMark: 0 },

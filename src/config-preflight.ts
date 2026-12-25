@@ -82,6 +82,12 @@ export function checkConfig(
         message:
           "Network is unset: startup defaults to Kite mainnet. Select testnet explicitly for development.",
       });
+    if (config.authHeader !== "authorization" && !config.authValue)
+      report.warnings.push({
+        field: "UPSTREAM_AUTH_VALUE",
+        message:
+          "The gateway removes the caller's header named by UPSTREAM_AUTH_HEADER and sends no replacement credential. Set UPSTREAM_AUTH_VALUE if the upstream requires one.",
+      });
     if (config.trustProxyHeaders && !config.trustedProxyCidrs?.length)
       report.warnings.push({
         field: "TRUST_PROXY_HEADERS",

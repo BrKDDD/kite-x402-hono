@@ -36,19 +36,23 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       "invalid_configuration_rejected",
       !invalid.ok && invalid.errors.some((e) => e.field === "PAY_TO"),
     );
+    let capabilitiesRequested = false;
     const app = createApp(loadConfig(env), {
       facilitator: {
-        getSupported: async () => ({
-          kinds: [
-            {
-              x402Version: 2,
-              scheme: "exact",
-              network: KITE_NETWORKS.testnet.network,
-            },
-          ],
-          extensions: [],
-          signers: {},
-        }),
+        getSupported: async () => {
+          capabilitiesRequested = true;
+          return {
+            kinds: [
+              {
+                x402Version: 2,
+                scheme: "exact",
+                network: KITE_NETWORKS.testnet.network,
+              },
+            ],
+            extensions: [],
+            signers: {},
+          };
+        },
         verify: async () => {
           paymentCalls.verify++;
           throw new Error("Simulation forbids verification");
@@ -65,22 +69,34 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       logSink: () => {},
     });
     const postBody = '{"prompt":"本地 POST 验收","stream":false}';
+    const postBytes = Buffer.from(postBody, "utf8");
+    const diagnosticPaths = ["/healthz", "/readyz", "/.well-known/x402"];
+    const observedGetPaths = new Set<string>();
+    let echoRequests = 0;
     let postRequests = 0;
     let postPreserved = true;
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch: async (request) => {
-        if (new URL(request.url).pathname === "/v1/post-check") {
+        const url = new URL(request.url);
+        if (request.method === "GET") observedGetPaths.add(url.pathname);
+        if (url.pathname === "/v1/echo") {
+          echoRequests++;
+          if (request.method !== "GET")
+            return new Response(null, { status: 405 });
+        }
+        if (url.pathname === "/v1/post-check") {
           postRequests++;
           const preserved =
             request.method === "POST" &&
+            url.search === "" &&
             request.headers.get("content-type") === "application/json" &&
             !request.headers.has("authorization") &&
             !request.headers.has("cookie") &&
             !request.headers.has("payment-signature") &&
             !request.headers.has("x-payment") &&
-            (await request.clone().text()) === postBody;
+            Buffer.from(await request.clone().arrayBuffer()).equals(postBytes);
           postPreserved = postPreserved && preserved;
           if (request.method !== "POST")
             return new Response(null, { status: 405 });
@@ -89,13 +105,24 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       },
     });
     const origin = server.url.origin;
+    capabilitiesRequested = false;
     const probe = await probeService({
       origin,
       expectedNetwork: "testnet",
       timeoutMs: 2000,
     });
-    for (const result of probe.checks)
-      record(`service:${result.path}`, result.ok);
+    // Score required paths before the control run can add observations.
+    for (const path of diagnosticPaths) {
+      const matches = probe.checks.filter((result) => result.path === path);
+      record(
+        `service:${path}`,
+        matches.length === 1 &&
+          matches[0]?.ok === true &&
+          observedGetPaths.has(path) &&
+          (path !== "/readyz" || capabilitiesRequested),
+      );
+    }
+    observedGetPaths.clear();
     const mismatch = await probeService({
       origin,
       expectedNetwork: "mainnet",
@@ -104,7 +131,17 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     record(
       "wrong_network_rejected",
       !mismatch.ok &&
-        mismatch.checks.every((c) => c.code === "network_mismatch"),
+        mismatch.checks.length === diagnosticPaths.length &&
+        diagnosticPaths.every(
+          (path) =>
+            observedGetPaths.has(path) &&
+            mismatch.checks.some(
+              (check) =>
+                check.path === path &&
+                !check.ok &&
+                check.code === "network_mismatch",
+            ),
+        ),
     );
     const policy = {
       url: `${origin}/v1/echo`,
@@ -113,26 +150,34 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       expectedPayTo: env.PAY_TO,
       timeoutMs: 2000,
     };
+    // Check each call so an extra request cannot hide a skipped one.
+    let before = echoRequests;
     const challenge = await checkPaymentChallenge(policy);
     record(
       "unpaid_challenge_matches",
-      challenge.ok && challenge.status === 402,
+      echoRequests === before + 1 && challenge.ok && challenge.status === 402,
     );
+    before = echoRequests;
     const wrongAmount = await checkPaymentChallenge({
       ...policy,
       expectedAmount: "1",
     });
     record(
       "wrong_amount_rejected",
-      !wrongAmount.ok && wrongAmount.code === "amount_mismatch",
+      echoRequests === before + 1 &&
+        !wrongAmount.ok &&
+        wrongAmount.code === "amount_mismatch",
     );
+    before = echoRequests;
     const wrongRecipient = await checkPaymentChallenge({
       ...policy,
       expectedPayTo: "0x0000000000000000000000000000000000000001",
     });
     record(
       "wrong_recipient_rejected",
-      !wrongRecipient.ok && wrongRecipient.code === "recipient_mismatch",
+      echoRequests === before + 1 &&
+        !wrongRecipient.ok &&
+        wrongRecipient.code === "recipient_mismatch",
     );
     const postPolicy = {
       ...policy,
@@ -177,11 +222,13 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const usage = "Usage: bun dist/local-acceptance.js [--json | --help]";
-  if (args.some((arg) => arg !== "--json" && arg !== "--help")) {
+  const usage = "Usage: bun dist/local-acceptance.js [--json | --help | -h]";
+  if (
+    args.some((arg) => arg !== "--json" && arg !== "--help" && arg !== "-h")
+  ) {
     console.error(usage);
     process.exitCode = 1;
-  } else if (args.includes("--help")) {
+  } else if (args.includes("--help") || args.includes("-h")) {
     console.log(
       `${usage}\nRun unpaid Kite testnet diagnostics with a simulated facilitator.\n--json  Print the diagnostic results as JSON.`,
     );

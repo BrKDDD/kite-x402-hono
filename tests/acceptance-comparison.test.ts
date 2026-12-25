@@ -91,6 +91,18 @@ test("rejects ambiguous keys on either side", () => {
   );
 });
 
+test("rejects empty comparison keys before indexing either archive", () => {
+  for (const field of ["suite", "name"]) {
+    const bad = {
+      ...summary([challenge]),
+      checks: [challenge, { ...challenge, [field]: "" }],
+    };
+    expect(() => parseAcceptanceEvidence(JSON.stringify(bad))).toThrow(
+      "checks[1]",
+    );
+  }
+});
+
 test("compares suite and overall failures when every individual check passes", async () => {
   const passing = await runAcceptanceReport();
   expect(passing.ok).toBe(true);

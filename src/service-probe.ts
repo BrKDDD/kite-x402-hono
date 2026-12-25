@@ -117,17 +117,24 @@ export async function probeService(
   options: ServiceProbeOptions,
   fetchFn: FetchProbe = fetch,
 ): Promise<ServiceProbeReport> {
+  const origin = options.origin.trim();
   let url: URL;
   try {
-    url = new URL(options.origin);
+    if (/[\t\r\n]/.test(origin))
+      throw new Error("Embedded whitespace in origin");
+    url = new URL(origin);
   } catch {
     throw new Error("Supply a valid service HTTP(S) origin.");
   }
+  // Inspect the supplied path because URL parsing can normalize it to "/".
+  const hasExplicitPath = /^https?:\/\/[^/\\?#]*[/\\][^?#]/i.test(origin);
+  // The serialized URL retains delimiters for empty queries and fragments.
   if (
     url.username ||
     url.password ||
-    url.search ||
-    url.hash ||
+    url.href.includes("?") ||
+    url.href.includes("#") ||
+    hasExplicitPath ||
     url.pathname !== "/" ||
     !["https:", "http:"].includes(url.protocol) ||
     (url.protocol === "http:" &&
@@ -145,6 +152,7 @@ export async function probeService(
   const checks = await Promise.all(
     paths.map(async (path): Promise<ServiceEndpointResult> => {
       const controller = new AbortController();
+      const startedAt = performance.now();
       let expire!: () => void;
       const deadline = new Promise<never>((_, reject) => {
         expire = reject;
@@ -161,7 +169,12 @@ export async function probeService(
             method: "GET",
             redirect: "manual",
             credentials: "omit",
-            headers: { Accept: "application/json" },
+            cache: "no-store",
+            // Ask intermediaries to revalidate even when fetch has no local cache.
+            headers: {
+              Accept: "application/json",
+              "Cache-Control": "no-cache, no-store",
+            },
             signal: controller.signal,
           }),
         ).then((result) => {
@@ -200,6 +213,11 @@ export async function probeService(
               : "unreachable";
       } finally {
         clearTimeout(timer);
+        // Promise continuations may run before an overdue timer callback.
+        if (performance.now() - startedAt >= timeoutMs) {
+          controller.abort();
+          code = "timeout";
+        }
         // Do not wait for a remote producer's cancellation to complete.
         discard(response);
       }
