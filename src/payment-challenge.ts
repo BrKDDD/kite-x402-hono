@@ -126,6 +126,11 @@ export async function checkPaymentChallenge(
       /* best effort */
     }
   };
+  const deadline = performance.now() + timeoutMs;
+  const checkDeadline = () => {
+    // Promise reactions can run before a delayed timer after synchronous work.
+    if (!stopped && performance.now() >= deadline) stop("timeout");
+  };
   const timer = setTimeout(() => stop("timeout"), timeoutMs);
   signal?.addEventListener("abort", onAbort, { once: true });
   let response: Response | undefined;
@@ -162,6 +167,7 @@ export async function checkPaymentChallenge(
         signal: controller.signal,
       }),
     ).then((value) => {
+      checkDeadline();
       // A non-cooperative fetch may return after this function already finished.
       if (stopped) {
         discard(value);
@@ -225,6 +231,7 @@ export async function checkPaymentChallenge(
     const match = alternatives.find((entry) => entry.code === "ok");
     return match ? report("ok", match.index) : report(alternatives[0]!.code);
   } catch {
+    if (!response) checkDeadline();
     return report(stopped ?? (response ? "invalid_challenge" : "unreachable"));
   } finally {
     clearTimeout(timer);
