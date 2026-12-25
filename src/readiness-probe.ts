@@ -91,14 +91,23 @@ export class ReadinessProbe {
       }
       void response.body?.cancel().catch(() => {});
       const latencyMs = performance.now() - start;
+      const statusCode = response.status;
+      if (statusCode === 0) {
+        return {
+          name: target.name,
+          healthy: false,
+          latencyMs,
+          error: "Probe request failed",
+        };
+      }
 
       // Status codes < 500 indicate the service is responsive (even 402/404 proves connectivity)
-      const healthy = response.status < 500;
+      const healthy = statusCode < 500;
       return {
         name: target.name,
         healthy,
         latencyMs,
-        statusCode: response.status,
+        statusCode,
       };
     } catch {
       return {

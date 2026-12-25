@@ -179,8 +179,13 @@ export async function probeService(
           }),
         ).then((result) => {
           // The report may already be complete when a custom fetch returns.
-          if (controller.signal.aborted)
-            void result.body?.cancel().catch(() => {});
+          if (controller.signal.aborted) discard(result);
+          if (result.type === "error") {
+            discard(result);
+            throw new Error(
+              "Service probe transport returned a network error.",
+            );
+          }
           return result;
         });
         response = await Promise.race([pending, deadline]);
@@ -191,6 +196,8 @@ export async function probeService(
         )
           code = "http_error";
         else {
+          if (response.bodyUsed)
+            throw new Error("Service probe response body was already read.");
           const bytes = await readLimited(
             response.body,
             65536,
