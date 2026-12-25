@@ -1,4 +1,4 @@
-import { loadConfig } from "./config.js";
+import { loadConfig, loadConfigFrom } from "./config.js";
 import { parsePrice } from "./networks.js";
 
 export interface ConfigDiagnostic {
@@ -59,9 +59,14 @@ export function checkConfig(
     errors: [],
     warnings: [],
   };
+  const observed = new Map<string, string | undefined>();
+  const read = (field: string) => {
+    if (!observed.has(field)) observed.set(field, env[field]);
+    return observed.get(field);
+  };
   for (const [field, message] of Object.entries(checks)) {
     try {
-      loadConfig({ ...baseline, [field]: env[field] });
+      loadConfig({ ...baseline, [field]: read(field) });
     } catch {
       report.errors.push({ field, message });
     }
@@ -70,13 +75,13 @@ export function checkConfig(
   try {
     // Final validation of the actual combination guards against interactions and
     // future startup rules not yet covered by the isolated diagnostic list.
-    const config = loadConfig(env);
+    const config = loadConfigFrom(read);
     report.summary = {
       network: config.chain.network,
       asset: config.chain.symbol,
       priceAtomic: parsePrice(config.price, config.chain).amount,
     };
-    if (!env.KITE_NETWORK?.trim())
+    if (!read("KITE_NETWORK")?.trim())
       report.warnings.push({
         field: "KITE_NETWORK",
         message:
@@ -123,7 +128,7 @@ export function checkConfig(
           "Maintenance mode is enabled: paid routes and readiness return 503.",
       });
     else {
-      const setting = env.MAINTENANCE_MODE?.trim().toLowerCase();
+      const setting = read("MAINTENANCE_MODE")?.trim().toLowerCase();
       if (setting && setting !== "false" && setting !== "0")
         report.warnings.push({
           field: "MAINTENANCE_MODE",
@@ -131,13 +136,13 @@ export function checkConfig(
             "Unrecognized setting: startup leaves maintenance mode disabled. Use true or 1 to drain requests.",
         });
     }
-    const logFormat = env.LOG_FORMAT?.trim();
+    const logFormat = read("LOG_FORMAT")?.trim();
     if (logFormat && logFormat !== "json" && logFormat !== "dev")
       report.warnings.push({
         field: "LOG_FORMAT",
         message: "Use json or dev; startup uses json for unsupported values.",
       });
-    const logEnabled = env.LOG_ENABLED?.trim();
+    const logEnabled = read("LOG_ENABLED")?.trim();
     if (logEnabled && logEnabled !== "true" && logEnabled !== "false")
       report.warnings.push({
         field: "LOG_ENABLED",
