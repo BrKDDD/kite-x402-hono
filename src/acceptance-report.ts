@@ -37,6 +37,13 @@ const expectedDeliveryEvents = new Map<string, readonly string[]>([
   ["upstream_recovery", ["verify", "upstream", "verify", "upstream", "settle"]],
   ["refused_nonce", ["verify", "upstream", "settle"]],
 ]);
+const expectedDeliveryStatuses = new Map<string, number>([
+  ["unpaid", 402],
+  ["invalid_payment", 402],
+  ["success", 200],
+  ["upstream_failure", 503],
+  ["settlement_refused", 402],
+]);
 const expectedRetryStatuses = new Map<string, readonly number[]>([
   ["cached_success", [200, 200]],
   ["upstream_recovery", [503, 200, 200]],
@@ -74,6 +81,13 @@ function matchesDeliveryEvents(name: string, events: unknown): boolean {
     events.length === expected.length &&
     expected.every((event, index) => events[index] === event)
   );
+}
+
+function matchesDeliveryStatus(name: string, status: unknown): boolean {
+  // Older saved assertions may omit the response status.
+  const expected = expectedDeliveryStatuses.get(name);
+  if (status === undefined || expected === undefined) return true;
+  return typeof status === "number" && status === expected;
 }
 
 function matchesRetryStatuses(name: string, statuses: unknown): boolean {
@@ -171,6 +185,10 @@ export function summarizeAcceptance(
       const result = assertion?.ok;
       const invalidTrace =
         result === true && !matchesDeliveryEvents(name, assertion?.events);
+      const invalidDeliveryStatus =
+        result === true &&
+        suite === "delivery" &&
+        !matchesDeliveryStatus(name, assertion?.status);
       const invalidStatuses =
         result === true &&
         suite === "retries" &&
@@ -180,7 +198,10 @@ export function summarizeAcceptance(
           ? "missing"
           : matching.length > 1
             ? "duplicate"
-            : typeof result !== "boolean" || invalidTrace || invalidStatuses
+            : typeof result !== "boolean" ||
+                invalidTrace ||
+                invalidDeliveryStatus ||
+                invalidStatuses
               ? "invalid_result"
               : result
                 ? "passed"
