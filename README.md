@@ -413,6 +413,7 @@ sum by (job) (rate(x402_facilitator_duration_seconds_count[5m]))
 ```
 
 The optional `LatencyHistogram` also rejects any sample that would make its accumulated latency total non-finite, leaving existing counts, buckets and averages unchanged. Finite totals remain accepted.
+The default histogram has finite bucket bounds through 2,500 ms. For a deployment with longer facilitator deadlines, supply increasing millisecond bounds such as `new LatencyHistogram([100, 500, 2500, 10000, 90000])`. A sample on a bound is placed in that bucket. Samples above the highest bound contribute to `overflowCount`.
 
 `/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it. During maintenance, `/healthz` stays at 200 for liveness. `/readyz` and `/v1/*` return 503 with `Retry-After: 60` and `Cache-Control: no-store`. Use `/readyz` when deciding whether to route requests.
 
