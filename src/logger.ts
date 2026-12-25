@@ -88,7 +88,12 @@ export function createAccessLogger(
 
   return async (c, next) => {
     const path = c.req.path;
-    if (skipHealthz && (path === "/healthz" || path === "/healthz/")) {
+    const method = c.req.method;
+    if (
+      skipHealthz &&
+      (method === "GET" || method === "HEAD") &&
+      (path === "/healthz" || path === "/healthz/")
+    ) {
       return next();
     }
 
@@ -122,7 +127,7 @@ export function createAccessLogger(
       const entry: AccessLogEntry = {
         timestamp: new Date().toISOString(),
         requestId: c.res.headers.get("x-request-id") ?? "unknown",
-        method: c.req.method,
+        method,
         path,
         status: c.res.status,
         durationMs,
