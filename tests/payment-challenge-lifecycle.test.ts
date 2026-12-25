@@ -142,6 +142,50 @@ test("native HTTP fetch waiting for headers obeys the deadline", async () => {
   }
 });
 
+test.each([
+  [999, false, "missing_header"],
+  [1000, false, "timeout"],
+  [1000, true, "cancelled"],
+] as const)(
+  "challenge at %i ms with caller cancellation %j reports %s",
+  async (elapsed, cancel, expected) => {
+    const caller = new AbortController();
+    const clock = spyOn(performance, "now").mockReturnValue(5000);
+    let requestSignal: AbortSignal | undefined;
+    let discarded = 0;
+    try {
+      const report = await checkPaymentChallenge(
+        { ...options, signal: caller.signal, timeoutMs: 1000 },
+        async (_, init) => {
+          requestSignal = init.signal!;
+          clock.mockReturnValue(5000 + elapsed);
+          // A cancellation already observed before fetch settles must win.
+          if (cancel) caller.abort("private cancellation reason");
+          return new Response(
+            new ReadableStream({
+              cancel() {
+                discarded++;
+              },
+            }),
+            { status: 402 },
+          );
+        },
+      );
+      expect(report.code).toBe(expected);
+      expect(report.status).toBe(
+        expected === "missing_header" ? 402 : undefined,
+      );
+      expect(requestSignal?.aborted).toBe(expected !== "missing_header");
+      expect(discarded).toBe(1);
+      expect(JSON.stringify(report)).not.toContain(
+        "private cancellation reason",
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);
+
 test("elapsed deadline wins when a blocking fetch settles before timers run", async () => {
   for (const outcome of ["response", "error"] as const) {
     let signal: AbortSignal | undefined;
