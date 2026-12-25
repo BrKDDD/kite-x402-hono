@@ -2,6 +2,7 @@
 
 ## 0.9.0
 
+- Treat late payment challenge responses and errors as timeouts even when synchronous work delays the timer callback. A cancellation already observed by the checker retains its original result.
 - Configure unpaid service and payment challenge diagnostics with `--timeout-ms` (1–300000 ms). Probes request fresh responses, and challenge URLs reject empty fragment delimiters.
 - Warn during configuration preflight if a custom upstream authentication header has no replacement value. Repeated shutdown signals no longer interrupt a graceful drain.
 - Preserve valid upstream Content-Length on unencoded HEAD responses where permitted. Reclaim expired queue entries before rejecting new work and keep response cache entries live through their exact deadline.
