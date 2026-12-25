@@ -74,7 +74,24 @@ export class ReadinessProbe {
     const start = performance.now();
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
+    let expire!: (error: Error) => void;
+    const deadline = new Promise<never>((_, reject) => {
+      expire = reject;
+    });
+    const timer = setTimeout(() => {
+      expire(new Error("Readiness probe timed out"));
+      controller.abort();
+    }, timeout);
+    // Bind both fetch attempts to the same deadline.
+    const fetch = (url: string, init: RequestInit) => {
+      const response = globalThis.fetch(url, init).then((result) => {
+        // A late response no longer belongs to the caller.
+        if (controller.signal.aborted)
+          void result.body?.cancel().catch(() => {});
+        return result;
+      });
+      return Promise.race([response, deadline]);
+    };
     try {
       let response = await fetch(target.url, {
         method: "HEAD",
