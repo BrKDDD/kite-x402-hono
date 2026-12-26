@@ -96,6 +96,16 @@ test("two example servers can run on independently assigned loopback ports", asy
     expect(echo.status).toBe(200);
     expect(await echo.json()).toEqual({ body: payload, method: "POST" });
 
+    const events = await fetch(new URL("/events", urls[0]!), {
+      signal: AbortSignal.timeout(1000),
+    });
+    expect(events.status).toBe(200);
+    expect(events.headers.get("content-type")).toStartWith("text/event-stream");
+    expect((await events.text()).trim().split("\n\n")).toEqual([
+      "event: preview\ndata: 你好 Kite\nid: 1",
+      "event: done\ndata: complete\nid: 2",
+    ]);
+
     const failure = await fetch(new URL("/fail", urls[0]!), {
       method: "POST",
       body: '{"message":"hello"}',
