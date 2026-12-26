@@ -53,3 +53,31 @@ test("custom client IP resolvers still observe the completed handler", async () 
   expect(logs).toHaveLength(1);
   expect(JSON.parse(logs[0]!).clientIp).toBe("192.0.2.10");
 });
+
+test("opt-in logging records a null client IP when a custom resolver fails", async () => {
+  const app = new Hono();
+  const logs: string[] = [];
+  app.use(
+    createAccessLogger(
+      { logOnClientIpError: true },
+      (line) => logs.push(line),
+      () => {
+        throw new Error("Address lookup unavailable");
+      },
+    ),
+  );
+  app.get("/example", (c) => c.text("accepted", 202));
+
+  const response = await app.request("/example", {
+    headers: { "x-forwarded-for": "198.51.100.7" },
+  });
+  expect(response.status).toBe(202);
+  expect(await response.text()).toBe("accepted");
+  expect(logs).toHaveLength(1);
+  expect(JSON.parse(logs[0]!)).toMatchObject({
+    clientIp: null,
+    method: "GET",
+    path: "/example",
+    status: 202,
+  });
+});
