@@ -275,6 +275,7 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
           };
           // Retain observed statuses and events without exposing transport errors.
           const retryOk = await checkRetry().catch(() => false);
+          const sequenceOk = status === expectedStatus && retryOk;
           retries.push({
             name:
               name === "success"
@@ -282,11 +283,11 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
                 : name === "upstream_failure"
                   ? "upstream_recovery"
                   : "refused_nonce",
-            ok: retryOk,
+            ok: sequenceOk,
             statuses,
             events: [...events],
           });
-          ok &&= retryOk;
+          ok &&= sequenceOk;
           // Preserve the initial attempt's trace in the original scenario report.
           events.splice(0, events.length, ...before);
         }
