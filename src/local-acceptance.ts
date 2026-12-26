@@ -4,6 +4,7 @@ import { checkConfig } from "./config-preflight.js";
 import { probeService } from "./service-probe.js";
 import { checkPaymentChallenge } from "./payment-challenge.js";
 import { KITE_NETWORKS } from "./networks.js";
+import { hasNoStore } from "./cache-control.js";
 
 export interface LocalAcceptanceReport {
   ok: boolean;
@@ -126,14 +127,24 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     });
     const origin = server.url.origin;
     capabilitiesRequested = false;
-    const probe = await probeService({
-      origin,
-      expectedNetwork: "testnet",
-      timeoutMs: 2000,
-    });
+    const uncacheableHealthPaths = new Set<string>();
+    const probe = await probeService(
+      { origin, expectedNetwork: "testnet", timeoutMs: 2000 },
+      async (url, init) => {
+        const response = await fetch(url, init);
+        if (hasNoStore(response.headers.get("cache-control")))
+          uncacheableHealthPaths.add(new URL(url).pathname);
+        return response;
+      },
+    );
     // Score required paths before the control run can add observations.
     for (const path of diagnosticPaths) {
-      const matches = probe.checks.filter((result) => result.path === path);
+      const requiresNoStore = path === "/healthz" || path === "/readyz";
+      const matches = probe.checks.filter(
+        (result) =>
+          result.path === path &&
+          (!requiresNoStore || uncacheableHealthPaths.has(path)),
+      );
       record(
         `service:${path}`,
         matches.length === 1 &&
