@@ -282,7 +282,7 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 可选的 `ResponseCacheStore` 在构造时对 `defaultTtlSeconds` 和 `maxEntries` 各只读取一次，校验并安装同一份值；默认 TTL 换算为毫秒后溢出会在构造时被拒绝。有状态 getter 无法通过校验后替换已安装的缓存限制。
 
-可选的 `EdgeRateThrottler.isAllowed()` 只接受非空原始字符串客户端标识；非字符串、null、undefined 和空字符串会在读取时钟或访问后端前被拒绝，避免不同值经字符串拼接共用同一个后端计数键。
+可选的 `EdgeRateThrottler.isAllowed()` 只接受包含非空白字符的原始字符串客户端标识。非字符串、null、undefined、空字符串和纯空白字符串会在读取时钟或访问后端前被拒绝，避免不同值经字符串拼接共用同一个后端计数键。
 
 可选的 `shouldCompress(contentLength, mimeType)` 只接受不小于 1024 字节的有限数值长度和字符串媒体类型。`NaN`、`Infinity`、`undefined`、数字字符串及非字符串 MIME 值等非有限或非数值输入返回 `false`，不会错误允许压缩或抛出异常；合法阈值与媒体类型匹配保持不变。该函数只是判断辅助函数，不会在默认代理中启用压缩。
 
