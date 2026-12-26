@@ -151,14 +151,23 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
         status = response.status;
         throw new Error("Invalid initial challenge");
       }
+      if (name === "unpaid") status = response.status;
+      const challenge = JSON.parse(
+        Buffer.from(encoded, "base64").toString(),
+      ) as PaymentRequired;
+      const accepted = challenge?.accepts?.[0];
       if (name === "unpaid") {
-        status = response.status;
-        ok = true;
+        ok =
+          challenge?.x402Version === 2 &&
+          Array.isArray(challenge.accepts) &&
+          accepted?.scheme === "exact" &&
+          accepted.network === config.chain.network &&
+          // The loopback fixture quotes 0.001 pieUSD at 18 decimals.
+          accepted.amount === "1000000000000000" &&
+          accepted.payTo === config.payTo &&
+          typeof accepted.asset === "string" &&
+          accepted.asset.toLowerCase() === config.chain.asset.toLowerCase();
       } else {
-        const challenge = JSON.parse(
-          Buffer.from(encoded, "base64").toString(),
-        ) as PaymentRequired;
-        const accepted = challenge.accepts[0];
         if (!accepted) throw new Error("Missing requirements");
         // Deliberately invalid cryptographic signature, accepted only by this isolated stub.
         const payload: PaymentPayload = {
