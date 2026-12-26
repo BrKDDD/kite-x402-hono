@@ -607,6 +607,7 @@ After starting a gateway, run:
 
 ```sh
 bun src/cli.ts --probe-service http://127.0.0.1:8080 --network testnet
+bun dist/cli.js --probe-service http://127.0.0.1:8080 --network testnet --check-price-consistency --json
 bun dist/cli.js --probe-service https://your-gateway.example --network mainnet --json
 ```
 
@@ -627,7 +628,7 @@ recipient policy. Equivalent leading-zero atomic values remain supported.
 
 This tool reports what the gateway advertises; it does not call `/v1/*`, verify wallet ownership, prove upstream readiness or perform settlement. It does not compare price/receiver against a merchant policy. Use only operator-controlled target input; do not expose arbitrary target URLs as a public web service. Health/readiness requests may appear in access logs and readiness can cause the gateway to query its facilitator.
 
-Library callers can set `checkPriceConsistency: true` to compare the advertised health and readiness prices with the discovery amount in atomic units. This can detect mixed configurations during rolling updates. Endpoints that supply an invalid or different price are reported as `invalid_response`.
+During a rolling update, use `--check-price-consistency` or set `checkPriceConsistency: true` in the library. Each price supplied by health or readiness is compared with the discovery amount in atomic units. An invalid or different price produces `invalid_response` for that endpoint and CLI exit 1. Omitted prices remain optional. The comparison is off by default.
 
 ### Optional deep-probe latency
 
