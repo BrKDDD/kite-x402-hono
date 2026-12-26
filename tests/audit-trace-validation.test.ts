@@ -35,6 +35,54 @@ test("rejects empty traceId and negative or non-finite latencyMs without recordi
   expect(emitter.getTraces()).toHaveLength(1);
 });
 
+test("invalid audit event types cannot evict an existing trace", () => {
+  const emitter = new AuditTraceEmitter(1);
+  const existing = emitter.emit({
+    traceId: "existing",
+    eventType: "PAYMENT_SETTLED",
+    latencyMs: 5,
+  });
+  const fields = { traceId: "incoming", latencyMs: 0 };
+  for (const input of [
+    fields,
+    ...[
+      undefined,
+      null,
+      1,
+      true,
+      "",
+      "PAYMENT_UNKNOWN",
+      "payment_auth",
+      "PAYMENT_AUTH ",
+      ["PAYMENT_AUTH"],
+      { type: "AUTH_FAILED" },
+    ].map((eventType) => ({ ...fields, eventType })),
+  ]) {
+    // Simulate untyped callers of the published JavaScript API.
+    expect(() =>
+      emitter.emit(input as Parameters<typeof emitter.emit>[0]),
+    ).toThrow("Invalid eventType");
+    expect(emitter.getTraces()).toEqual([existing]);
+  }
+});
+
+test("all declared audit event types survive snapshot and retention", () => {
+  const emitter = new AuditTraceEmitter();
+  const types = [
+    "PAYMENT_AUTH",
+    "PAYMENT_VERIFIED",
+    "PAYMENT_SETTLED",
+    "AUTH_FAILED",
+  ] as const;
+  for (const eventType of types) {
+    const trace = emitter.emit({ traceId: eventType, eventType, latencyMs: 0 });
+    expect(trace.eventType).toBe(eventType);
+  }
+  expect(emitter.getTraces().map((trace) => trace.eventType)).toEqual([
+    ...types,
+  ]);
+});
+
 test("isolates returned trace metadata from caller mutations", () => {
   const emitter = new AuditTraceEmitter(10);
   const metadata: Record<string, string> = { tier: "standard" };
