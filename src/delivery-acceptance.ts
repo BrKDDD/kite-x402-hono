@@ -2,6 +2,7 @@ import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
 import { PaymentNonceReplayGuard } from "./nonce-guard.js";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { hasNoStore } from "./cache-control.js";
 
 const scenarios = [
   "unpaid",
@@ -28,25 +29,6 @@ export interface DeliveryAcceptanceReport {
     status?: number;
     events: string[];
   }[];
-}
-
-function hasNoStore(value: string | null): boolean {
-  if (value === null) return false;
-  let start = 0;
-  let quoted = false;
-  let found = false;
-  for (let i = 0; i < value.length; i++) {
-    const ch = value[i];
-    if (quoted && ch === "\\") i++;
-    else if (ch === '"') quoted = !quoted;
-    else if (!quoted && ch === ",") {
-      found ||= value.slice(start, i).trim().toLowerCase() === "no-store";
-      start = i + 1;
-    }
-  }
-  return (
-    !quoted && (found || value.slice(start).trim().toLowerCase() === "no-store")
-  );
 }
 
 function matchesSimulatedSettlement(receipt: string | null): boolean {
@@ -151,14 +133,23 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
         status = response.status;
         throw new Error("Invalid initial challenge");
       }
+      if (name === "unpaid") status = response.status;
+      const challenge = JSON.parse(
+        Buffer.from(encoded, "base64").toString(),
+      ) as PaymentRequired;
+      const accepted = challenge?.accepts?.[0];
       if (name === "unpaid") {
-        status = response.status;
-        ok = true;
+        ok =
+          challenge?.x402Version === 2 &&
+          Array.isArray(challenge.accepts) &&
+          accepted?.scheme === "exact" &&
+          accepted.network === config.chain.network &&
+          // The loopback fixture quotes 0.001 pieUSD at 18 decimals.
+          accepted.amount === "1000000000000000" &&
+          accepted.payTo === config.payTo &&
+          typeof accepted.asset === "string" &&
+          accepted.asset.toLowerCase() === config.chain.asset.toLowerCase();
       } else {
-        const challenge = JSON.parse(
-          Buffer.from(encoded, "base64").toString(),
-        ) as PaymentRequired;
-        const accepted = challenge.accepts[0];
         if (!accepted) throw new Error("Missing requirements");
         // Deliberately invalid cryptographic signature, accepted only by this isolated stub.
         const payload: PaymentPayload = {
@@ -266,6 +257,7 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
           };
           // Retain observed statuses and events without exposing transport errors.
           const retryOk = await checkRetry().catch(() => false);
+          const sequenceOk = status === expectedStatus && retryOk;
           retries.push({
             name:
               name === "success"
@@ -273,11 +265,11 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
                 : name === "upstream_failure"
                   ? "upstream_recovery"
                   : "refused_nonce",
-            ok: retryOk,
+            ok: sequenceOk,
             statuses,
             events: [...events],
           });
-          ok &&= retryOk;
+          ok &&= sequenceOk;
           // Preserve the initial attempt's trace in the original scenario report.
           events.splice(0, events.length, ...before);
         }

@@ -4,6 +4,7 @@ import { checkConfig } from "./config-preflight.js";
 import { probeService } from "./service-probe.js";
 import { checkPaymentChallenge } from "./payment-challenge.js";
 import { KITE_NETWORKS } from "./networks.js";
+import { hasNoStore } from "./cache-control.js";
 
 export interface LocalAcceptanceReport {
   ok: boolean;
@@ -26,11 +27,18 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     FACILITATOR_URL: "http://127.0.0.1:1",
     LOG_ENABLED: "false",
   };
+  const expectedAmount = "1000000000000000";
   const record = (name: string, ok: boolean) => checks.push({ name, ok });
   let server: ReturnType<typeof Bun.serve> | undefined;
   try {
     const preflight = checkConfig(env);
-    record("valid_configuration", preflight.ok);
+    record(
+      "valid_configuration",
+      preflight.ok &&
+        preflight.summary?.network === "eip155:2368" &&
+        preflight.summary.asset === "pieUSD" &&
+        preflight.summary.priceAtomic === expectedAmount,
+    );
     const invalid = checkConfig({ ...env, PAY_TO: "invalid" });
     record(
       "invalid_configuration_rejected",
@@ -71,8 +79,9 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const postBody = '{"prompt":"本地 POST 验收","stream":false}';
     const postBytes = Buffer.from(postBody, "utf8");
     const diagnosticPaths = ["/healthz", "/readyz", "/.well-known/x402"];
-    const observedGetPaths = new Set<string>();
+    const diagnosticQueriesAbsent = new Map<string, boolean>();
     let echoRequests = 0;
+    let echoQueryAbsent = false;
     let postRequests = 0;
     let postPreserved = true;
     server = Bun.serve({
@@ -80,9 +89,20 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       port: 0,
       fetch: async (request) => {
         const url = new URL(request.url);
-        if (request.method === "GET") observedGetPaths.add(url.pathname);
+        if (
+          request.method === "GET" &&
+          diagnosticPaths.includes(url.pathname)
+        ) {
+          // Keep a query violation in the verdict for the entire probe run.
+          diagnosticQueriesAbsent.set(
+            url.pathname,
+            (diagnosticQueriesAbsent.get(url.pathname) ?? true) &&
+              url.search === "",
+          );
+        }
         if (url.pathname === "/v1/echo") {
           echoRequests++;
+          echoQueryAbsent = url.search === "";
           if (request.method !== "GET")
             return new Response(null, { status: 405 });
         }
@@ -92,6 +112,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
             request.method === "POST" &&
             url.search === "" &&
             request.headers.get("content-type") === "application/json" &&
+            !request.headers.has("content-encoding") &&
             !request.headers.has("authorization") &&
             !request.headers.has("cookie") &&
             !request.headers.has("payment-signature") &&
@@ -106,23 +127,33 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     });
     const origin = server.url.origin;
     capabilitiesRequested = false;
-    const probe = await probeService({
-      origin,
-      expectedNetwork: "testnet",
-      timeoutMs: 2000,
-    });
+    const uncacheableHealthPaths = new Set<string>();
+    const probe = await probeService(
+      { origin, expectedNetwork: "testnet", timeoutMs: 2000 },
+      async (url, init) => {
+        const response = await fetch(url, init);
+        if (hasNoStore(response.headers.get("cache-control")))
+          uncacheableHealthPaths.add(new URL(url).pathname);
+        return response;
+      },
+    );
     // Score required paths before the control run can add observations.
     for (const path of diagnosticPaths) {
-      const matches = probe.checks.filter((result) => result.path === path);
+      const requiresNoStore = path === "/healthz" || path === "/readyz";
+      const matches = probe.checks.filter(
+        (result) =>
+          result.path === path &&
+          (!requiresNoStore || uncacheableHealthPaths.has(path)),
+      );
       record(
         `service:${path}`,
         matches.length === 1 &&
           matches[0]?.ok === true &&
-          observedGetPaths.has(path) &&
+          diagnosticQueriesAbsent.get(path) === true &&
           (path !== "/readyz" || capabilitiesRequested),
       );
     }
-    observedGetPaths.clear();
+    diagnosticQueriesAbsent.clear();
     const mismatch = await probeService({
       origin,
       expectedNetwork: "mainnet",
@@ -134,7 +165,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
         mismatch.checks.length === diagnosticPaths.length &&
         diagnosticPaths.every(
           (path) =>
-            observedGetPaths.has(path) &&
+            diagnosticQueriesAbsent.get(path) === true &&
             mismatch.checks.some(
               (check) =>
                 check.path === path &&
@@ -146,7 +177,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const policy = {
       url: `${origin}/v1/echo`,
       expectedNetwork: "testnet",
-      expectedAmount: "1000000000000000",
+      expectedAmount,
       expectedPayTo: env.PAY_TO,
       timeoutMs: 2000,
     };
@@ -155,7 +186,10 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const challenge = await checkPaymentChallenge(policy);
     record(
       "unpaid_challenge_matches",
-      echoRequests === before + 1 && challenge.ok && challenge.status === 402,
+      echoRequests === before + 1 &&
+        echoQueryAbsent &&
+        challenge.ok &&
+        challenge.status === 402,
     );
     before = echoRequests;
     const wrongAmount = await checkPaymentChallenge({
@@ -165,6 +199,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     record(
       "wrong_amount_rejected",
       echoRequests === before + 1 &&
+        echoQueryAbsent &&
         !wrongAmount.ok &&
         wrongAmount.code === "amount_mismatch",
     );
@@ -176,6 +211,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     record(
       "wrong_recipient_rejected",
       echoRequests === before + 1 &&
+        echoQueryAbsent &&
         !wrongRecipient.ok &&
         wrongRecipient.code === "recipient_mismatch",
     );

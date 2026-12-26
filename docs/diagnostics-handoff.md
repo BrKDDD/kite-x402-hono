@@ -65,21 +65,29 @@ values: expected 402/503 responses are part of negative tests.
 
 ## Package handoff / 安装包交付
 
-Follow [CONTRIBUTING](../CONTRIBUTING.md) to pack, inspect contents and install the
-new tarball into an empty directory. Run the installed commands:
-按贡献指南打包、检查内容并安装到空目录，再运行安装包命令：
+From the checked and built repository root, inspect the package contents and
+install the exact tarball in an empty consumer directory. Run the packaged
+executable to verify which version the consumer installed.
+从已完成检查与构建的仓库根目录检查打包内容，将本次生成的压缩包安装到空目录，并用安装后的命令核对版本。
 
 ```sh
-bun node_modules/kite-x402-hono/dist/cli.js --help
-bun node_modules/kite-x402-hono/dist/acceptance-report.js --json
+npm pack --dry-run
+archive="$PWD/$(npm pack --silent)"
+consumer="$(mktemp -d)"
+npm --prefix "$consumer" install "$archive"
+(
+  cd "$consumer"
+  ./node_modules/.bin/kite-x402-hono --version
+  ./node_modules/.bin/kite-x402-hono --help
+  bun node_modules/kite-x402-hono/dist/acceptance-report.js --json
+)
 ```
 
-CI performs source checks and installed-package checks and archives evidence.
-Source remains in the Unreleased section until an actual release. A local 0.7.0
-tarball built from current source is not evidence that registry 0.7.0 contains
-these additions. Publishing requires the separate release workflow and registry
-verification; this handoff does not publish anything.
-当前源码功能仍属 Unreleased；本地构建的 0.7.0 包不能证明公开同版本含这些功能。需另行发布并核实仓库。
+The local version comes from the checkout's `package.json`. Use the
+`test-and-package-evidence` artifact to compare the source and installed results
+from one CI run. Follow [CONTRIBUTING](../CONTRIBUTING.md) and confirm the registry
+version and integrity when publishing a release.
+本地包版本取自当前检出目录的 `package.json`。同一次 CI 的 `test-and-package-evidence` 可用于对比源码和安装包的结果。正式发布后按贡献指南核对注册表版本与完整性。
 
 ## Contribution provenance / 贡献归属
 

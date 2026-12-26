@@ -77,6 +77,15 @@ Compare the saved files without rerunning the suites. Put the baseline first to 
 bun dist/acceptance-compare.js baseline.json current.json
 ```
 
+Use `-` for one input from standard input in either comparison or `--from-reports`.
+Address a file literally named `-` as `./-`.
+比较摘要或通过 `--from-reports` 汇总时，可用 `-` 从标准输入读取其中一份报告。若文件名就是 `-`，请使用 `./-`。
+
+```sh
+bun dist/acceptance-compare.js baseline.json - --json < current.json
+bun dist/acceptance-report.js --from-reports - delivery.json --json < local.json
+```
+
 Example with two passing runs / 两次模拟验收均通过的示例
 
 ```text

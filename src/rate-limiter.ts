@@ -93,18 +93,27 @@ export class AdaptiveRateLimiter {
       };
       this.buckets.set(key, bucket);
     } else {
-      // Calculate token refill
-      const elapsedSec = (nowMs - bucket.lastRefillMs) / 1000;
-      if (elapsedSec > 0) {
-        const refilled = elapsedSec * this.refillRatePerSec;
-        bucket.tokens = Math.min(this.capacity, bucket.tokens + refilled);
-        bucket.lastRefillMs = nowMs;
-      }
+      // Keep the refill baseline at the last successful debit. Storing a new
+      // balance on every denied retry accumulates floating-point error, so a
+      // client that retries can be refused after a quiet client is admitted.
+      // lastAccessMs is the monotonic observation time, so a clock rollback
+      // cannot rewind refill progress.
       bucket.lastAccessMs = Math.max(bucket.lastAccessMs, nowMs);
     }
 
-    if (bucket.tokens >= tokensToConsume) {
-      bucket.tokens -= tokensToConsume;
+    const available =
+      bucket.lastAccessMs > bucket.lastRefillMs
+        ? Math.min(
+            this.capacity,
+            bucket.tokens +
+              ((bucket.lastAccessMs - bucket.lastRefillMs) / 1000) *
+                this.refillRatePerSec,
+          )
+        : bucket.tokens;
+
+    if (available >= tokensToConsume) {
+      bucket.tokens = available - tokensToConsume;
+      bucket.lastRefillMs = bucket.lastAccessMs;
       const resetInSec = Math.ceil(
         (this.capacity - bucket.tokens) / this.refillRatePerSec,
       );
@@ -116,7 +125,7 @@ export class AdaptiveRateLimiter {
       };
     }
 
-    const deficit = tokensToConsume - bucket.tokens;
+    const deficit = tokensToConsume - available;
     const resetInSec = Math.ceil(deficit / this.refillRatePerSec);
     return {
       allowed: false,
@@ -145,9 +154,10 @@ export class AdaptiveRateLimiter {
     this.lastCleanupMs = nowMs;
     const staleThreshold = nowMs - this.cleanupIntervalMs;
     for (const [key, bucket] of this.buckets.entries()) {
+      const observedMs = Math.max(bucket.lastAccessMs, nowMs);
       const refilledTokens =
         bucket.tokens +
-        (Math.max(0, nowMs - bucket.lastRefillMs) / 1000) *
+        (Math.max(0, observedMs - bucket.lastRefillMs) / 1000) *
           this.refillRatePerSec;
       // Recreating a partially refilled bucket would grant an unearned burst.
       if (
@@ -228,7 +238,8 @@ export interface RateLimitDecision {
 
 interface BucketState {
   tokens: number;
-  lastRefill: number;
+  lastDebit: number;
+  lastSeen: number;
 }
 
 export class TokenBucketRateLimiter {
@@ -276,20 +287,19 @@ export class TokenBucketRateLimiter {
         };
       state = {
         tokens: this.burst,
-        lastRefill: now,
+        lastDebit: now,
+        lastSeen: now,
       };
       this.buckets.set(key, state);
-    } else {
-      const elapsedMs = Math.max(0, now - state.lastRefill);
-      const elapsedSec = elapsedMs / 1000;
-      const tokensToAdd = elapsedSec * this.rps;
-      state.tokens = Math.min(this.burst, state.tokens + tokensToAdd);
-      // 时钟回拨不能回退补充起点，否则恢复到旧时间时会重复获得额度。
-      state.lastRefill = Math.max(state.lastRefill, now);
     }
 
-    if (state.tokens >= 1) {
-      state.tokens -= 1;
+    // Preserve progress across clock rollback. Only successful debits move the
+    // refill baseline, so denied retries cannot accumulate rounding errors.
+    state.lastSeen = Math.max(state.lastSeen, now);
+    const available = this.availableTokens(state, state.lastSeen);
+    if (available >= 1) {
+      state.tokens = available - 1;
+      state.lastDebit = state.lastSeen;
       const resetSeconds = Math.ceil((this.burst - state.tokens) / this.rps);
       return {
         allowed: true,
@@ -300,7 +310,7 @@ export class TokenBucketRateLimiter {
     }
 
     // Rate limited
-    const needed = 1 - state.tokens;
+    const needed = 1 - available;
     const retryAfter = Math.max(1, Math.ceil(needed / this.rps));
     return {
       allowed: false,
@@ -308,6 +318,11 @@ export class TokenBucketRateLimiter {
       resetSeconds: retryAfter,
       limit: this.rps,
     };
+  }
+
+  private availableTokens(state: BucketState, now: number): number {
+    const elapsedSec = (now - state.lastDebit) / 1000;
+    return Math.min(this.burst, state.tokens + elapsedSec * this.rps);
   }
 
   private cleanup(now: number): void {
@@ -319,9 +334,9 @@ export class TokenBucketRateLimiter {
     if (now - this.lastCleanup < 1000) return;
     this.lastCleanup = now;
     for (const [key, state] of this.buckets) {
-      const refilled = ((now - state.lastRefill) / 1000) * this.rps;
       // A full bucket can be recreated without granting any extra tokens.
-      if (state.tokens + refilled >= this.burst) this.buckets.delete(key);
+      if (this.availableTokens(state, now) >= this.burst)
+        this.buckets.delete(key);
     }
   }
 

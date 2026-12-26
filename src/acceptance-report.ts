@@ -37,6 +37,13 @@ const expectedDeliveryEvents = new Map<string, readonly string[]>([
   ["upstream_recovery", ["verify", "upstream", "verify", "upstream", "settle"]],
   ["refused_nonce", ["verify", "upstream", "settle"]],
 ]);
+const expectedDeliveryStatuses = new Map<string, number>([
+  ["unpaid", 402],
+  ["invalid_payment", 402],
+  ["success", 200],
+  ["upstream_failure", 503],
+  ["settlement_refused", 402],
+]);
 const expectedRetryStatuses = new Map<string, readonly number[]>([
   ["cached_success", [200, 200]],
   ["upstream_recovery", [503, 200, 200]],
@@ -74,6 +81,13 @@ function matchesDeliveryEvents(name: string, events: unknown): boolean {
     events.length === expected.length &&
     expected.every((event, index) => events[index] === event)
   );
+}
+
+function matchesDeliveryStatus(name: string, status: unknown): boolean {
+  // Older saved assertions may omit the response status.
+  const expected = expectedDeliveryStatuses.get(name);
+  if (status === undefined || expected === undefined) return true;
+  return typeof status === "number" && status === expected;
 }
 
 function matchesRetryStatuses(name: string, statuses: unknown): boolean {
@@ -171,6 +185,10 @@ export function summarizeAcceptance(
       const result = assertion?.ok;
       const invalidTrace =
         result === true && !matchesDeliveryEvents(name, assertion?.events);
+      const invalidDeliveryStatus =
+        result === true &&
+        suite === "delivery" &&
+        !matchesDeliveryStatus(name, assertion?.status);
       const invalidStatuses =
         result === true &&
         suite === "retries" &&
@@ -180,7 +198,10 @@ export function summarizeAcceptance(
           ? "missing"
           : matching.length > 1
             ? "duplicate"
-            : typeof result !== "boolean" || invalidTrace || invalidStatuses
+            : typeof result !== "boolean" ||
+                invalidTrace ||
+                invalidDeliveryStatus ||
+                invalidStatuses
               ? "invalid_result"
               : result
                 ? "passed"
@@ -198,14 +219,27 @@ export function summarizeAcceptance(
     ...project("retries", d.retries),
   ];
   const calls = object(l.paymentCalls) ? l.paymentCalls : {};
+  const counts = [calls.verify, calls.upstream, calls.settle];
+  const noPaymentOperations = counts.every((count) => count === 0);
+  const isolation = checks.find(
+    (check) =>
+      check.suite === "diagnostics" && check.name === "no_payment_operations",
+  );
+  if (isolation?.ok && !noPaymentOperations) {
+    isolation.ok = false;
+    isolation.reason = counts.every(
+      (count) =>
+        typeof count === "number" && Number.isSafeInteger(count) && count >= 0,
+    )
+      ? "assertion_failed"
+      : "invalid_result";
+  }
   const cleanupFailures = d.cleanupFailures;
   const suites = {
     diagnostics:
       l.ok === true &&
       l.scope === "local-simulation-only" &&
-      calls.verify === 0 &&
-      calls.upstream === 0 &&
-      calls.settle === 0 &&
+      noPaymentOperations &&
       checks.filter((c) => c.suite === "diagnostics").every((c) => c.ok) &&
       Array.isArray(l.checks) &&
       l.checks.length === names.diagnostics.length,
@@ -279,7 +313,9 @@ async function readSavedReport(path: string, suite: "Local" | "Delivery") {
   try {
     // Leave the BOM for parseArchivedJson to remove exactly once.
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    return parseArchivedJson(decoder.decode(await readFile(path)));
+    const bytes =
+      path === "-" ? await Bun.stdin.arrayBuffer() : await readFile(path);
+    return parseArchivedJson(decoder.decode(bytes));
   } catch {
     throw new Error(
       `${suite} acceptance report could not be read as UTF-8 JSON.`,
@@ -304,12 +340,16 @@ async function runCli(args: string[]): Promise<number> {
   }
   if (shortHelp || args.includes("--help")) {
     console.log(
-      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again.\n--json  Print the summary as JSON instead.\n-h, --help  Print this help and exit.`,
+      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again. Use - for one input read from stdin.\n--json  Print the summary as JSON instead.\n-h, --help  Print this help and exit.`,
     );
     return 0;
   }
   let report: AcceptanceEvidence;
   if (fromReports) {
+    if (options[1] === "-" && options[2] === "-") {
+      console.error("Only one input can read from stdin.");
+      return 1;
+    }
     try {
       const local = await readSavedReport(options[1]!, "Local");
       const delivery = await readSavedReport(options[2]!, "Delivery");

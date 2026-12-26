@@ -3,13 +3,16 @@
  * Records in-memory diagnostic traces (not tamper-evident audit proofs) for payment authorizations and facilitator requests.
  */
 
+const auditEventTypes = [
+  "PAYMENT_AUTH",
+  "PAYMENT_VERIFIED",
+  "PAYMENT_SETTLED",
+  "AUTH_FAILED",
+] as const;
+
 export interface AuditEventTrace {
   traceId: string;
-  eventType:
-    | "PAYMENT_AUTH"
-    | "PAYMENT_VERIFIED"
-    | "PAYMENT_SETTLED"
-    | "AUTH_FAILED";
+  eventType: (typeof auditEventTypes)[number];
   timestamp: string;
   payerAddress?: string;
   amountUnits?: string;
@@ -63,6 +66,9 @@ export class AuditTraceEmitter {
     }
     if (!Number.isFinite(fullEvent.latencyMs) || fullEvent.latencyMs < 0) {
       throw new Error("Invalid trace latency");
+    }
+    if (!auditEventTypes.includes(fullEvent.eventType)) {
+      throw new Error("Invalid eventType");
     }
 
     const stored = structuredClone(fullEvent);

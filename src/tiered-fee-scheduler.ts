@@ -188,9 +188,11 @@ export class TieredFeeScheduler {
   }
 
   /**
-   * Resets all volume records.
+   * Clears volume records. Set resetClock after a wall-clock correction to
+   * start tracking new records from the corrected clock.
    */
-  public clear(): void {
+  public clear(options: { resetClock?: boolean } = {}): void {
     this.clientVolumes.clear();
+    if (options.resetClock) this.lastObservedNow = Number.NEGATIVE_INFINITY;
   }
 }

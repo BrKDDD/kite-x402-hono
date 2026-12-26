@@ -29,6 +29,7 @@ bun run example
 然后把示例输出的 URL 填入 `UPSTREAM_URL`。
 运行 `bun run example --help` 可查看端口设置。向示例的回环地址发送 `GET /healthz` 可检查示例服务是否可用。
 向本地示例服务发送 `GET /fail` 或 `POST /fail` 可模拟 503 响应。
+通过 `curl -N http://127.0.0.1:8081/events` 访问示例端口，可查看包含两条 UTF-8 事件的有限事件流，用来核对内容类型和响应正文。
 
 在另一个终端启动代理：
 
@@ -180,7 +181,7 @@ HTTP 方法、完整 URL（包含查询参数）、请求体字节与透传上�
 恶意流量仍应通过入口限流控制。不能把所有 503 都当成可安全重试：只有本代理的
 `service_busy` 表示付款前拒绝；结算错误仍需先核对结果。
 
-防火墙规则支持 IPv4、IPv6 和 CIDR，两侧均处理压缩 IPv6 与 IPv4 映射地址。非法规则在配置阶段报错；启用过滤时非法客户端地址被拒绝，阻止规则优先于允许规则。
+防火墙规则支持 IPv4、IPv6 和 CIDR，两侧均处理压缩 IPv6 与 IPv4 映射地址。非法规则在配置阶段报错；启用过滤时非法客户端地址被拒绝，阻止规则优先于允许规则。客户端身份必须是原始字符串：非字符串值（包括包装字符串、数组以及带 `trim` 方法的对象）会被视为非法身份而不会抛出异常，导出的规则匹配函数对非字符串客户端或规则输入返回 `false`。
 
 ### Facilitator 超时（0.3.0 新增）
 
@@ -217,6 +218,8 @@ HTTP 方法、完整 URL（包含查询参数）、请求体字节与透传上�
 在接收到 `SIGINT` 或 `SIGTERM` 信号时（如容器重启、停止或部署滚动更新），CLI 服务器会通过 `server.stop(false)` 立即停止接收新的入站连接，并等待当前正在执行的付费请求、上游代理及结算流程平滑完成。如果正在进行的请求在 `SHUTDOWN_TIMEOUT_MS`（默认 10000 毫秒）内仍未完成，服务将强制关闭未完成连接并退出，防止挂起部署。
 
 ### 存活探针与耗时追踪 (Liveness Probe & Response Timing)（0.3.3 新增）
+
+[Kubernetes 探针配置](docs/kubernetes-probes.md) 给出了网关的启动、存活和就绪探针示例。
 
 - `GET /livez`: 标准 Kubernetes 存活探针，立即返回 `200 {"ok":true,"status":"alive"}` 及 `Cache-Control: no-store`。该探针无需任何网络 I/O，完全独立于 facilitator 可用性，可有效防止容器编排平台在 facilitator 瞬时波动时误杀容器。
 - `X-Response-Time`: 在所有入站响应中添加毫秒级处理耗时头部（如 `12.45ms`），并通过 CORS `Access-Control-Expose-Headers` 暴露给前端 dApp 与监控系统，便于准确区分网络传输、上游响应与链上结算各阶段延迟。
@@ -255,7 +258,7 @@ AI 工具参与了开发；BrK 审核并负责此贡献。项目自己的 Wrappe
 仅同时携带 Origin 和 Access-Control-Request-Method 的 OPTIONS 属于免费预检，其他 OPTIONS 仍需付款。
 代理会过滤上游的 CORS 响应头，保持自身来源策略；CORS 不是服务器端鉴权。跨域响应也暴露 X-Request-ID。
 
-客户端 IP 默认取连接地址（`TRUST_PROXY_HEADERS=false`），转发头不会改变直连客户端的身份。仅在入口代理替换转发头时启用 `TRUST_PROXY_HEADERS=true`，建议同时配置 `TRUSTED_PROXY_CIDRS`（逗号分隔的 IP/CIDR）；此时从连接端向前解析代理链，到第一个非可信节点停止。未配置可信列表的兼容模式依赖隔离的入口。缺失或非法转发头回退连接地址；日志、防火墙和限流共用此身份。
+客户端 IP 默认取连接地址（`TRUST_PROXY_HEADERS=false`），转发头不会改变直连客户端的身份。仅在入口代理替换转发头时启用 `TRUST_PROXY_HEADERS=true`，建议同时配置 `TRUSTED_PROXY_CIDRS`（逗号分隔的 IP/CIDR）；此时从连接端向前解析代理链，到第一个非可信节点停止。未配置可信列表的兼容模式依赖隔离的入口。缺失或非法转发头回退连接地址；日志、防火墙和限流共用此身份。每次解析只读取一次观测到的连接地址，并以同一份校验结果进行信任判断和返回身份，getter 备份的 env 无法向校验、防火墙、限流或访问日志呈现不同地址。
 
 配置了非空 `TRUSTED_PROXY_CIDRS` 列表，但 `TRUST_PROXY_HEADERS` 关闭或未设置时，离线 `--check-config` 会提示该列表被忽略。仅填写列表不会启用转发头信任。此警告不改变启动策略、不自动启用转发头，也不会使合法配置预检失败；启用前仍须核对入口代理的信任边界。
 
@@ -270,6 +273,7 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 可选的 `verifyHmacSignature(payload, secret, signatureHex, timestampHeader?, maxToleranceMs?)` 要求参数为格式良好的字符串。非字符串或格式错误的 UTF-16 负载、密钥、签名十六进制值与时间戳头会返回原有的固定无效结果，不再抛出异常，也不会让编码为相同 UTF-8 字节的不同字符串互相通过验证。格式良好的 Unicode 输入、签名字节与时间戳/签名规则保持不变。
 
 可选的 `TrafficShaper` 在排队时间达到 `queueTimeoutMs` 时拒绝执行该任务，即使定时器回调延迟也会在出队时检查。超时仅适用于等待执行名额的阶段，设为 `0` 可禁用。
+通过 `schedule(task, priority, signal)` 的第三个参数传入 `AbortSignal`，取消等待中的任务并释放队列名额。已经开始执行的任务自行处理取消。
 
 可选组件 `PrometheusMetricsExporter` 的 `incPaymentSettled` 方法要求成功和失败结算均传入非负 `bigint` 金额。金额无效时，方法会在更新任何指标前抛出异常。
 
@@ -278,7 +282,7 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 可选的 `ResponseCacheStore` 在构造时对 `defaultTtlSeconds` 和 `maxEntries` 各只读取一次，校验并安装同一份值；默认 TTL 换算为毫秒后溢出会在构造时被拒绝。有状态 getter 无法通过校验后替换已安装的缓存限制。
 
-可选的 `EdgeRateThrottler.isAllowed()` 只接受非空原始字符串客户端标识；非字符串、null、undefined 和空字符串会在读取时钟或访问后端前被拒绝，避免不同值经字符串拼接共用同一个后端计数键。
+可选的 `EdgeRateThrottler.isAllowed()` 只接受包含非空白字符的原始字符串客户端标识。非字符串、null、undefined、空字符串和纯空白字符串会在读取时钟或访问后端前被拒绝，避免不同值经字符串拼接共用同一个后端计数键。
 
 可选的 `shouldCompress(contentLength, mimeType)` 只接受不小于 1024 字节的有限数值长度和字符串媒体类型。`NaN`、`Infinity`、`undefined`、数字字符串及非字符串 MIME 值等非有限或非数值输入返回 `false`，不会错误允许压缩或抛出异常；合法阈值与媒体类型匹配保持不变。该函数只是判断辅助函数，不会在默认代理中启用压缩。
 
@@ -292,15 +296,17 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 `ReceiptMemoryCache` 提供毫秒 TTL 和 LRU 淘汰，读取及 has 查询都会更新访问顺序，输入输出均隔离复制。金额支持 uint256 范围的 bigint、十进制整数字符串或安全整数。它只保存调用者已经验证的回执，不提供支付验证、持久化防重放或自动跨链隔离；不同链和资产应使用独立实例或明确隔离的键。索引查询和对账可使用已有 ReceiptStore、SettlementReconciler。
 
-`ReceiptStore.saveReceipt` 要求 `txHash`、`requestId`、`payerAddress`、`recipientAddress` 和 `network` 均为非空原始字符串；其他运行时类型（包括空值、包装字符串和对象）会在清理、覆盖或容量淘汰前被拒绝，不会改变已有归档或累计量，也不会保留调用方对象引用。
+`ReceiptStore.saveReceipt` 要求 `txHash`、`requestId`、`payerAddress`、`recipientAddress` 和 `network` 均为非空原始字符串；其他运行时类型（包括空值、包装字符串和对象）会在清理、覆盖或容量淘汰前被拒绝，不会改变已有归档或累计量，也不会保留调用方对象引用。这些标识也不能带有首尾空白，纯空白值同样会被拒绝：交易键和付款人索引只折叠大小写，带空白的 `txHash` 重放此前会被当作另一笔回执再次归档并重复计入 `getPayerVolume`，带空白的 `payerAddress` 则会把同一付款人的回执和累计量拆到两个索引项。含内部空格的标识保持不变。
 
 `PaymentAuthCache` 仅接受原始字符串类型的缓存键、付款人地址和 scheme；非字符串输入会在修改缓存或读取时钟前被拒绝，`get()` 对字符串键返回独立的快照副本。
 
 `SettlementReconciler.query()` 对 `payer`、`success` 和 `limit` 过滤字段各只读取一次，校验与过滤使用同一份观测值，避免有状态 getter 在校验后改变查询结果。
 
+`SettlementReconciler.record()` 要求成功和失败回执的 `timestamp` 均为有限数值。时间戳无效时，在绑定网络、去重或淘汰记录之前抛出 `Invalid settlement timestamp`。使用 JavaScript `Date` 时，请先调用 `getTime()` 转为数值。
+
 `SettlementReconciler.record()` 还要求 `txHash`、`payer`、`payTo` 和 `network` 为原始字符串。JavaScript 调用方传入数字、对象或包装 `String` 时，原先会在 `toLowerCase()`/`trim()` 处抛出 `TypeError`，或把非原始标识写入索引；现在会在网络绑定、去重或容量淘汰之前以校验 `Error` 拒绝。构造函数显式传入的 `network` 同样必须是非空且无首尾空白的原始字符串：非原始值、空字符串或未修剪的值会以 `Error("Invalid settlement network")` 拒绝，而不会在 `trim()` 处抛出 `TypeError`，包装 `String` 也不会被存成网络绑定。省略 `network` 时仍由第一条被接受的回执完成绑定。`txHash` 为 `null` 或缺失时仍沿用原有的 “Missing transaction hash” 提示。`getByTxHash()` 和 `getByPayer()` 对非字符串查询返回未命中；`query()` 会拒绝非字符串（`null` 除外）的 `payer` 过滤条件，而不是静默返回全部保留回执。此外，`record()` 对 `null` 或非对象回执以 `Error("Invalid settlement receipt")` 拒绝，而不是抛出 `TypeError`；提供的 `errorReason` 若不是原始字符串，则以 `Error("Invalid settlement error reason")` 拒绝，且该字段只读取一次。`query()` 对 `null` 或非对象过滤条件以 `Error("Invalid settlement query")` 拒绝；提供的 `success` 过滤值若不是布尔值（如 `"true"`、`1`、`null` 或包装 `Boolean`），则以 `Error("Invalid query success filter")` 拒绝，而不是静默返回空结果。此外，`record()` 会拒绝带有首尾空白的 `txHash`、`payer` 和 `payTo`，规则与 `network` 一致：去重和付款人索引只做大小写折叠，带空白的同一交易原先会被当作另一笔结算重复计入 `totalSettledAmount`，带空白的付款人则会拆分同一付款人的记录并虚增 `uniquePayersCount`。仅含空白的 `txHash` 以 `Error("Invalid transaction hash in settlement receipt")` 拒绝，空或缺失的 `txHash` 仍提示 “Missing transaction hash”；空字符串的 `payer` 和 `payTo` 仍被接受。
 
-`corsAllowlistValidator({ allowedDomains, credentials: false })` 需要显式接入并替换其他 CORS 中间件。字符串匹配完整 HTTP(S) origin，正则必须匹配整个 origin；凭证需要显式开启。仅合法浏览器预检返回 204，拒绝的预检返回 403，普通 OPTIONS 继续进入支付处理。支持 Payment-Signature、Idempotency-Key 并暴露支付响应头。CORS 不提供身份认证。两项工具均不会由 createApp 自动启用。
+`corsAllowlistValidator({ allowedDomains, credentials: false })` 需要显式接入并替换其他 CORS 中间件。字符串匹配完整 HTTP(S) origin，正则必须匹配整个 origin；凭证需要显式开启。仅合法浏览器预检返回 204，拒绝的预检返回 403，普通 OPTIONS 继续进入支付处理。支持 Payment-Signature、Idempotency-Key 并暴露支付响应头。CORS 不提供身份认证。两项工具均不会由 createApp 自动启用。构造时要求 `allowedDomains` 为完整 origin 字符串或真实 `RegExp` 实例组成的数组；非法选项形状及其他条目（包括 `null`、包装 `String` 和类正则普通对象）会以固定校验 `Error` 拒绝，而不是抛出原始 `TypeError`、`SyntaxError` 或被强制转换。
 
 ### 离线配置预检
 

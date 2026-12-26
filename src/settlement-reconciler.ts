@@ -40,6 +40,8 @@ export interface ReconcilerSummary {
 
 export interface SettlementQuery {
   payer?: string;
+  /** Apply an explicitly empty payer filter to unattributed receipts. */
+  matchEmptyPayer?: boolean;
   success?: boolean;
   limit?: number;
 }
@@ -136,6 +138,9 @@ export class SettlementReconciler {
       throw new Error("Invalid settlement amount");
     const amountAtomic = parsedAmount ?? 0n;
 
+    if (!Number.isFinite(snapshot.timestamp))
+      throw new Error("Invalid settlement timestamp");
+
     const txKey = snapshot.txHash.toLowerCase();
     const payerKey = snapshot.payer.toLowerCase();
     if (this.receiptsByTx.has(txKey)) return;
@@ -199,7 +204,7 @@ export class SettlementReconciler {
     // 与 limit 一样拒绝非法过滤值：静默忽略会把“某付款人”的查询变成返回全部回执。
     if (payer != null && typeof payer !== "string")
       throw new Error("Invalid query payer");
-    if (payer) {
+    if (payer || (payer === "" && filter.matchEmptyPayer === true)) {
       matches = this.getByPayer(payer);
     } else {
       matches = Array.from(this.receiptsByTx.values());

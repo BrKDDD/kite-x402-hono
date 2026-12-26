@@ -31,6 +31,7 @@ in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
 copy the URL the example prints into `UPSTREAM_URL`.
 Run `bun run example --help` to see the available port settings. Send `GET /healthz` directly to the example's loopback URL to check availability.
 Use `GET /fail` or `POST /fail` on the local example upstream to simulate a 503 response.
+Use `curl -N http://127.0.0.1:8081/events` against the example's port to inspect a finite UTF-8 event stream. This fixture provides two events for testing content type and body preservation.
 
 In another terminal in the same directory:
 
@@ -279,7 +280,7 @@ for upstream capacity and response sizes; use edge rate limits for hostile traff
 Do not treat every 503 as safe to retry: only this wrapper's `service_busy`
 response denotes pre-payment rejection. Settlement errors still need reconciliation.
 
-Firewall allow/block lists accept IPv4, IPv6 and CIDR rules. Compressed IPv6 and IPv4-mapped addresses are normalized by the platform IP parser on both sides. Invalid rules fail configuration; invalid client identities are denied when filtering is enabled. Block rules take priority over allow rules.
+Firewall allow/block lists accept IPv4, IPv6 and CIDR rules. Compressed IPv6 and IPv4-mapped addresses are normalized by the platform IP parser on both sides. Invalid rules fail configuration; invalid client identities are denied when filtering is enabled. Client identities must be primitive strings: non-string values (including boxed strings, arrays and objects with a `trim` method) are treated as invalid identities without throwing, and exported rule matchers return `false` for non-string client or rule inputs. Block rules take priority over allow rules.
 
 ### Rate limiting (added in 0.3.3)
 
@@ -301,7 +302,7 @@ partially refilled clients while making room for new clients over time.
 
 #### Optional edge limiter concurrency
 
-`EdgeRateThrottler` accepts only nonempty primitive string client identifiers. `isAllowed()` rejects non-string, null, undefined and empty identifiers before reading the clock or calling the backend, so JavaScript callers cannot collapse distinct values into the same backend counter key. It retains a per-client window high-water mark after a valid backend counter response. Overlapping calls additionally share their greatest observed window until the entire group settles. A clock rollback while an increment is still unresolved therefore uses the same active window key, rather than opening an earlier key with fresh quota. Different clients remain independent.
+`EdgeRateThrottler` accepts only nonblank primitive string client identifiers. `isAllowed()` rejects non-string, null, undefined, empty and whitespace-only identifiers before reading the clock or calling the backend, so JavaScript callers cannot collapse distinct values into the same backend counter key. It retains a per-client window high-water mark after a valid backend counter response. Overlapping calls additionally share their greatest observed window until the entire group settles. A clock rollback while an increment is still unresolved therefore uses the same active window key, rather than opening an earlier key with fresh quota. Different clients remain independent.
 
 The temporary state is released when the last overlapping call settles, including backend errors and invalid counters. Failed new clients still release their capacity reservations; existing committed clients are never evicted to admit another identity. Admission, counter validation and remaining-quota calculations otherwise retain their behavior. The backend must still provide atomic increments and correct counter retention. These are local-instance window-selection guarantees, not proof of cross-worker clock agreement or a replacement for a shared backend policy. This optional helper is not installed by `createApp()` automatically.
 
@@ -363,6 +364,8 @@ the process exits. If in-flight requests do not complete within `SHUTDOWN_TIMEOU
 
 ### Liveness probe and timing instrumentation (added in 0.3.3)
 
+See [Kubernetes probes](docs/kubernetes-probes.md) for an example that maps startup, liveness, and readiness to the gateway's HTTP endpoints.
+
 - `GET /livez`: Standard Kubernetes liveness probe that immediately returns `200 {"ok":true,"status":"alive"}` with `Cache-Control: no-store`. It requires zero network I/O and runs completely independently of facilitator availability, preventing container restart loops during transient facilitator downtime.
 - `X-Response-Time`: Measures total end-to-end request duration through the wrapper (formatted as `${ms}ms`), allowing cloud monitoring tools and browser dApps (via CORS `Access-Control-Expose-Headers`) to distinguish wrapper processing latency from upstream execution and on-chain payment settlement.
 
@@ -413,6 +416,7 @@ sum by (job) (rate(x402_facilitator_duration_seconds_count[5m]))
 ```
 
 The optional `LatencyHistogram` also rejects any sample that would make its accumulated latency total non-finite, leaving existing counts, buckets and averages unchanged. Finite totals remain accepted.
+The default histogram has finite bucket bounds through 2,500 ms. For a deployment with longer facilitator deadlines, supply increasing millisecond bounds such as `new LatencyHistogram([100, 500, 2500, 10000, 90000])`. A sample on a bound is placed in that bucket. Samples above the highest bound contribute to `overflowCount`.
 
 `/.well-known/x402` is this wrapper's discovery format, not an official x402 discovery schema. Payment challenges remain authoritative. `MAINTENANCE_MODE` is read at startup; restart to change it. During maintenance, `/healthz` stays at 200 for liveness. `/readyz` and `/v1/*` return 503 with `Retry-After: 60` and `Cache-Control: no-store`. Use `/readyz` when deciding whether to route requests.
 
@@ -420,7 +424,7 @@ Access logs omit query strings, bodies and payment signatures. `clientIp` uses t
 
 ### Client IP and reverse proxies
 
-Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct clients cannot change their identity with forwarding headers. Enable `TRUST_PROXY_HEADERS=true` only behind an ingress that replaces inbound forwarding headers. Set `TRUSTED_PROXY_CIDRS` (comma-separated IPs or CIDRs) to restrict trusted peers; X-Forwarded-For is then read from right to left until the first untrusted hop. Without that list, the explicit legacy flag trusts forwarding claims and requires an isolated ingress. Missing or malformed claims fall back to the socket peer. Programmatic callers can provide `AppOptions.clientIp`; otherwise they must pass the socket peer as `c.env.clientIp`.
+Socket peer addresses are used by default (`TRUST_PROXY_HEADERS=false`). Direct clients cannot change their identity with forwarding headers. Enable `TRUST_PROXY_HEADERS=true` only behind an ingress that replaces inbound forwarding headers. Set `TRUSTED_PROXY_CIDRS` (comma-separated IPs or CIDRs) to restrict trusted peers; X-Forwarded-For is then read from right to left until the first untrusted hop. Without that list, the explicit legacy flag trusts forwarding claims and requires an isolated ingress. Missing or malformed claims fall back to the socket peer. Programmatic callers can provide `AppOptions.clientIp`; otherwise they must pass the socket peer as `c.env.clientIp`. Each resolution reads the observed peer once and uses that same validated value for trust decisions and the returned identity, so a getter-backed environment cannot present different peers to validation, the firewall, rate limiting or access logs.
 
 Offline `--check-config` warns when a nonempty `TRUSTED_PROXY_CIDRS` list is configured but `TRUST_PROXY_HEADERS` is disabled or unset. The list alone does not enable forwarding-header trust. This warning does not change startup policy, enable forwarded headers or fail a valid configuration; review the ingress trust boundary before enabling it.
 
@@ -476,6 +480,7 @@ microbenchmarks do not describe gateway or on-chain payment throughput.
 Review and integration contracts for PRs #52–#61: [November review](docs/pr-review-2026-11-06.md). New utilities require explicit integration.
 
 The optional `TrafficShaper` rejects queued work at or past its `queueTimeoutMs` deadline, even if the timer callback is delayed. The timeout applies only while waiting for a slot. Set it to `0` to disable it.
+Pass an `AbortSignal` as the third argument to `schedule(task, priority, signal)` to remove a cancelled caller's pending task and free its queue slot. A task that has already started owns its running cancellation policy.
 
 The optional `PrometheusMetricsExporter.incPaymentSettled` method requires a nonnegative `bigint` amount for both successful and failed settlements. Invalid amounts throw before any metric changes.
 
@@ -515,6 +520,11 @@ telemetry, and only successful amounts enter the total. `query()` snapshots the
 the same observed values for getter-backed filters. These caller-supplied
 records remain in-memory bookkeeping, not independent proof of chain settlement.
 
+`SettlementReconciler.record()` requires a finite number for `timestamp` on both
+successful and failed receipts. Invalid timestamps throw `Invalid settlement timestamp`
+before network binding, deduplication or eviction. Convert a JavaScript `Date`
+to a number with `getTime()` before recording it.
+
 `SettlementReconciler.record()` also requires `txHash`, `payer`, `payTo` and
 `network` to be primitive strings. JavaScript callers that pass numbers, objects
 or boxed `String` values previously hit a `TypeError` from `toLowerCase()`/`trim()`,
@@ -548,7 +558,7 @@ inflated `uniquePayersCount`. A whitespace-only `txHash` is now rejected with
 `txHash` keeps the "Missing transaction hash" message. Empty `payer` and `payTo`
 strings remain accepted, and identifiers with internal spaces are unchanged.
 
-`corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp.
+`corsAllowlistValidator({ allowedDomains, credentials: false })` is optional middleware for explicit integration, replacing other CORS middleware. Strings are exact serialized HTTP(S) origins; regexes must match the whole origin, with global/sticky flags removed. Enable credentials explicitly only for trusted origins. Only valid preflights return 204; denied preflights return 403; ordinary OPTIONS continues downstream. Payment-Signature and Idempotency-Key are allowed, and payment response headers are exposed. CORS does not authenticate callers or block non-browser requests. Neither utility is automatically enabled by createApp. Construction requires `allowedDomains` to be an array of serialized origin strings or real `RegExp` instances; invalid option shapes and other entries (including `null`, boxed strings and RegExp-like plain objects) are rejected with fixed validation `Error`s instead of a raw `TypeError`, `SyntaxError` or coercion.
 
 ### Optional receipt archive amount bounds
 
@@ -558,7 +568,13 @@ invalid values are rejected before cleanup, overwrite or capacity eviction. The
 `txHash`, `requestId`, `payerAddress`, `recipientAddress` and `network` metadata
 fields must also be non-empty primitive strings; other runtime types (including
 empty values, boxed strings and objects) are rejected before any archive state
-changes, so no caller-owned reference enters the store.
+changes, so no caller-owned reference enters the store. These identifiers must
+also have no leading or trailing whitespace, and whitespace-only values are
+rejected. Transaction keys and payer indexes only fold case, so a padded replay
+of a stored `txHash` used to be archived as a separate receipt and counted again
+in `getPayerVolume`, while a padded `payerAddress` split one payer's receipts
+and volume across two index entries. Identifiers with internal spaces are
+unchanged.
 `getPayerVolume` still sums valid receipts with arbitrary-precision bigint, so a
 total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
 lookup and owned snapshots remain unchanged. This optional in-memory archive
@@ -610,6 +626,8 @@ Comparison uses integer token units and does not impose a merchant price or
 recipient policy. Equivalent leading-zero atomic values remain supported.
 
 This tool reports what the gateway advertises; it does not call `/v1/*`, verify wallet ownership, prove upstream readiness or perform settlement. It does not compare price/receiver against a merchant policy. Use only operator-controlled target input; do not expose arbitrary target URLs as a public web service. Health/readiness requests may appear in access logs and readiness can cause the gateway to query its facilitator.
+
+Library callers can set `checkPriceConsistency: true` to compare the advertised health and readiness prices with the discovery amount in atomic units. This can detect mixed configurations during rolling updates. Endpoints that supply an invalid or different price are reported as `invalid_response`.
 
 ### Optional deep-probe latency
 
@@ -815,6 +833,9 @@ retry or payment is performed. This feature is Unreleased until separately publi
 `txHash` fields through normal JavaScript property lookup, including prototype
 getters and nonenumerable own properties. It snapshots each field once, validates
 and emits the same frozen copy, preserving existing enumerable extra fields.
+`payer` and `txHash` must be bare non-empty primitive strings: whitespace-only or
+leading/trailing-whitespace identifiers are rejected, and nullish or non-object
+events raise `Error("Invalid settlement event")` instead of a `TypeError`.
 An invalid own value still shadows an inherited value and is rejected. This is
 a synchronous in-process notification utility: listener errors propagate, and
 receiving an event does not authenticate a payment or prove chain settlement.

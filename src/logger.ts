@@ -6,6 +6,8 @@ export interface LoggerConfig {
   format?: LogFormat | undefined;
   enabled?: boolean | undefined;
   skipHealthz?: boolean | undefined;
+  /** Log a completed request with a null address if its custom IP resolver throws. */
+  logOnClientIpError?: boolean | undefined;
 }
 
 export interface AccessLogEntry {
@@ -19,6 +21,18 @@ export interface AccessLogEntry {
   contentLength: number | null;
   userAgent: string | null;
 }
+
+const accessLogFields = [
+  "timestamp",
+  "requestId",
+  "method",
+  "path",
+  "status",
+  "durationMs",
+  "clientIp",
+  "contentLength",
+  "userAgent",
+] as const satisfies readonly (keyof AccessLogEntry)[];
 
 /** Unverified forwarded-header claim; never use for access control. */
 export function extractClientIp(headers: Headers): string | null {
@@ -47,17 +61,31 @@ export function formatLogEntry(
   format: LogFormat,
 ): string {
   if (format === "json") {
+    let record: object = entry;
+    if (
+      typeof (entry as AccessLogEntry & { toJSON?: unknown }).toJSON !==
+      "function"
+    ) {
+      // Add declared fields that object spread skips, including prototype getters.
+      const declaredFields: Record<string, unknown> = { ...entry };
+      for (const field of accessLogFields) {
+        if (!Object.hasOwn(declaredFields, field))
+          declaredFields[field] = entry[field];
+      }
+      record = declaredFields;
+    }
     // Unicode-aware line readers also split on NEL and Unicode separators.
-    return JSON.stringify(entry).replace(
+    return JSON.stringify(record).replace(
       /[\u0085\u2028\u2029]/g,
       (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
     );
   }
 
-  const color = entry.status >= 500 ? 31 : entry.status >= 400 ? 33 : 32;
+  const { status, clientIp } = entry;
+  const color = status >= 500 ? 31 : status >= 400 ? 33 : 32;
   const statusStr = process.env.NO_COLOR
-    ? String(entry.status)
-    : `\x1b[${color}m${entry.status}\x1b[0m`;
+    ? String(status)
+    : `\x1b[${color}m${status}\x1b[0m`;
 
   const clean = (value: string) =>
     Array.from(value, (ch) => {
@@ -69,7 +97,7 @@ export function formatLogEntry(
         ? "?"
         : ch;
     }).join("");
-  const ipStr = entry.clientIp ? ` (${clean(entry.clientIp)})` : "";
+  const ipStr = clientIp ? ` (${clean(clientIp)})` : "";
   return `[${clean(entry.timestamp)}] ${statusStr} ${clean(entry.method)} ${clean(entry.path)} - ${entry.durationMs.toFixed(2)}ms${ipStr} [${clean(entry.requestId)}]`;
 }
 
@@ -81,6 +109,7 @@ export function createAccessLogger(
   const enabled = config.enabled ?? true;
   const format = config.format ?? "json";
   const skipHealthz = config.skipHealthz ?? true;
+  const logOnClientIpError = config.logOnClientIpError ?? false;
 
   if (!enabled) {
     return async (_c, next) => next();
@@ -88,7 +117,12 @@ export function createAccessLogger(
 
   return async (c, next) => {
     const path = c.req.path;
-    if (skipHealthz && (path === "/healthz" || path === "/healthz/")) {
+    const method = c.req.method;
+    if (
+      skipHealthz &&
+      (method === "GET" || method === "HEAD") &&
+      (path === "/healthz" || path === "/healthz/")
+    ) {
       return next();
     }
 
@@ -119,14 +153,23 @@ export function createAccessLogger(
           ? Number(rawContentLength)
           : null;
 
+      let clientIp = incomingClientIp;
+      if (resolveClientIp) {
+        try {
+          clientIp = resolveClientIp(c);
+        } catch (error) {
+          if (!logOnClientIpError) throw error;
+        }
+      }
+
       const entry: AccessLogEntry = {
         timestamp: new Date().toISOString(),
         requestId: c.res.headers.get("x-request-id") ?? "unknown",
-        method: c.req.method,
+        method,
         path,
         status: c.res.status,
         durationMs,
-        clientIp: resolveClientIp ? resolveClientIp(c) : incomingClientIp,
+        clientIp,
         contentLength,
         userAgent,
       };

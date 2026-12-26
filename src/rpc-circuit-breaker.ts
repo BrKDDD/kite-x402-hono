@@ -24,7 +24,10 @@ export class RpcCircuitBreakerManager {
   constructor(urls: string[], config?: Partial<CircuitBreakerConfig>) {
     if (urls.length === 0) throw new Error("At least one RPC URL is required");
     // 记录成败以 URL 为键；重复配置必须共用同一熔断状态，不能留下健康影子。
-    this.endpoints = [...new Set(urls)].map((url) => ({
+    const endpoints = [...new Set(urls)];
+    if (endpoints.some((url) => typeof url !== "string" || !url.trim()))
+      throw new Error("RPC endpoints must be nonempty strings");
+    this.endpoints = endpoints.map((url) => ({
       url,
       failureCount: 0,
       lastFailureTime: 0,

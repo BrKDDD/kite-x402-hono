@@ -13,7 +13,9 @@ async function readSummary(path: string, side: "Baseline" | "Current") {
   let text: string;
   try {
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    text = decoder.decode(await readFile(path));
+    const bytes =
+      path === "-" ? await Bun.stdin.arrayBuffer() : await readFile(path);
+    text = decoder.decode(bytes);
   } catch {
     throw new Error(`${side} summary could not be read as UTF-8.`);
   }
@@ -109,7 +111,7 @@ export function formatAcceptanceComparison(
 async function runCli(args: string[]): Promise<number> {
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     console.log(
-      `${usage}\nCompare two saved summaries. Human-readable output is the default.\n--json  Print the comparison as JSON.\n--fail-on-regression  Exit 2 if the overall result, a suite or a check changed from PASS to FAIL.\n--require-current-pass  Exit 2 if current.ok is false, including persistent failures.\n-h, --help  Print this help and exit.\nCompleted comparisons otherwise exit 0. Invalid arguments or inputs exit 1.`,
+      `${usage}\nCompare two saved summaries. Human-readable output is the default.\nUse - for one input read from stdin.\n--json  Print the comparison as JSON.\n--fail-on-regression  Exit 2 if the overall result, a suite or a check changed from PASS to FAIL.\n--require-current-pass  Exit 2 if current.ok is false, including persistent failures.\n-h, --help  Print this help and exit.\nCompleted comparisons otherwise exit 0. Invalid arguments or inputs exit 1.`,
     );
     return 0;
   }
@@ -126,6 +128,10 @@ async function runCli(args: string[]): Promise<number> {
     paths.some((argument) => argument.startsWith("--"))
   ) {
     console.error(usage);
+    return 1;
+  }
+  if (baselinePath === "-" && currentPath === "-") {
+    console.error("Only one input can read from stdin.");
     return 1;
   }
 
