@@ -131,3 +131,128 @@ test("omitted traces remain compatible and explicit failures retain their reason
     reason: "assertion_failed",
   });
 });
+
+function withScenario(name: string, patch: Record<string, unknown>) {
+  return {
+    ...delivery,
+    scenarios: delivery.scenarios.map((row) =>
+      row.name === name ? { ...row, ...patch } : row,
+    ),
+  };
+}
+
+const expectedDeliveryStatuses = [
+  ["unpaid", 402],
+  ["invalid_payment", 402],
+  ["success", 200],
+  ["upstream_failure", 503],
+  ["settlement_refused", 402],
+] as const;
+
+test("delivery scenarios require the documented numeric status codes", () => {
+  expect(summarizeAcceptance(local, delivery).ok).toBe(true);
+  for (const [name, expected] of expectedDeliveryStatuses) {
+    expect(
+      summarizeAcceptance(local, withScenario(name, { status: expected })).ok,
+    ).toBe(true);
+    for (const status of [
+      expected === 200 ? 402 : 200,
+      String(expected),
+      null,
+      "PRIVATE-STATUS",
+      Number.NaN,
+    ]) {
+      const report = summarizeAcceptance(local, withScenario(name, { status }));
+      expect(report.ok).toBe(false);
+      expect(report.suites).toEqual({ diagnostics: true, delivery: false });
+      expect(report.checks.filter((check) => !check.ok)).toEqual([
+        {
+          suite: "delivery",
+          name,
+          ok: false,
+          reason: "invalid_result",
+        },
+      ]);
+      expect(
+        report.checks
+          .filter((check) => check.suite === "diagnostics")
+          .every((check) => check.ok && check.reason === "passed"),
+      ).toBe(true);
+      const text = formatAcceptanceEvidence(report);
+      expect(text).toContain("Result: FAIL");
+      expect(JSON.stringify(report)).not.toContain("PRIVATE");
+      expect(text).not.toContain("PRIVATE");
+    }
+  }
+});
+
+test("omitted delivery status stays compatible and structural errors take priority", () => {
+  expect(
+    summarizeAcceptance(local, withScenario("success", { status: undefined }))
+      .ok,
+  ).toBe(true);
+
+  const missing = summarizeAcceptance(local, {
+    ...delivery,
+    scenarios: delivery.scenarios.slice(1),
+  });
+  expect(missing.ok).toBe(false);
+  expect(
+    missing.checks.find(
+      (check) => check.suite === "delivery" && check.name === "unpaid",
+    ),
+  ).toMatchObject({ ok: false, reason: "missing" });
+
+  const duplicate = summarizeAcceptance(local, {
+    ...delivery,
+    scenarios: [
+      ...delivery.scenarios,
+      { ...delivery.scenarios[0], status: 500 },
+    ],
+  });
+  expect(duplicate.ok).toBe(false);
+  expect(
+    duplicate.checks.find(
+      (check) => check.suite === "delivery" && check.name === "unpaid",
+    ),
+  ).toMatchObject({ ok: false, reason: "duplicate" });
+
+  const failed = summarizeAcceptance(
+    local,
+    withScenario("success", { ok: false, status: 402 }),
+  );
+  expect(failed.ok).toBe(false);
+  expect(
+    failed.checks.find(
+      (check) => check.suite === "delivery" && check.name === "success",
+    ),
+  ).toMatchObject({ ok: false, reason: "assertion_failed" });
+
+  const malformed = summarizeAcceptance(
+    local,
+    withScenario("success", { ok: "true", status: 402 }),
+  );
+  expect(malformed.ok).toBe(false);
+  expect(
+    malformed.checks.find(
+      (check) => check.suite === "delivery" && check.name === "success",
+    ),
+  ).toMatchObject({ ok: false, reason: "invalid_result" });
+
+  const retriesWithStatus = {
+    ...delivery,
+    retries: delivery.retries.map((row) => ({ ...row, status: 999 })),
+  };
+  expect(summarizeAcceptance(local, retriesWithStatus).ok).toBe(true);
+
+  const badEvents = summarizeAcceptance(
+    local,
+    withScenario("success", { events: ["verify"] }),
+  );
+  expect(badEvents.ok).toBe(false);
+  expect(
+    badEvents.checks.find(
+      (check) => check.suite === "delivery" && check.name === "success",
+    ),
+  ).toMatchObject({ ok: false, reason: "invalid_result" });
+});
