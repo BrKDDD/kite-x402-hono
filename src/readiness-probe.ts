@@ -76,18 +76,19 @@ export class ReadinessProbe {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      let response = await fetch(target.url, {
-        method: "HEAD",
-        signal: controller.signal,
-        redirect: "error",
-      });
-      if ([405, 501].includes(response.status)) {
-        void response.body?.cancel().catch(() => {});
-        response = await fetch(target.url, {
-          method: "GET",
+      // 实际探测必须获取当前状态，避免 HTTP 缓存绕过本地 TTL 和强制刷新。
+      const request = (method: "HEAD" | "GET") =>
+        fetch(target.url, {
+          method,
           signal: controller.signal,
           redirect: "error",
+          cache: "no-store",
+          headers: { "Cache-Control": "no-cache" },
         });
+      let response = await request("HEAD");
+      if ([405, 501].includes(response.status)) {
+        void response.body?.cancel().catch(() => {});
+        response = await request("GET");
       }
       void response.body?.cancel().catch(() => {});
       const latencyMs = performance.now() - start;
