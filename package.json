@@ -61,7 +61,7 @@
     "acceptance:delivery": "npm run build && bun dist/delivery-acceptance.js",
     "acceptance:report": "npm run build && bun dist/acceptance-report.js",
     "acceptance:compare": "npm run build --silent && bun dist/acceptance-compare.js",
-    "acceptance:compare:json": "npm run build --silent && bun dist/acceptance-compare.js"
+    "acceptance:compare:json": "npm run build --silent && bun dist/acceptance-compare.js --json"
   },
   "dependencies": {
     "@x402/core": "2.29.0",
