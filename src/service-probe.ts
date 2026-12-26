@@ -4,6 +4,8 @@ import { readLimited } from "./proxy.js";
 export interface ServiceProbeOptions {
   origin: string;
   expectedNetwork: string;
+  /** Compare advertised health and readiness prices against discovery. */
+  checkPriceConsistency?: boolean;
   /** Deadline per endpoint, including its body; default 5000, max 300000 ms. */
   timeoutMs?: number;
 }
@@ -150,8 +152,9 @@ export async function probeService(
   const timeoutMs = options.timeoutMs ?? 5000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000)
     throw new Error("Probe timeout must be 1–300000 milliseconds.");
-  const checks = await Promise.all(
-    paths.map(async (path): Promise<ServiceEndpointResult> => {
+  const checkPriceConsistency = options.checkPriceConsistency === true;
+  const observations = await Promise.all(
+    paths.map(async (path) => {
       const controller = new AbortController();
       const startedAt = performance.now();
       let expire!: () => void;
@@ -164,6 +167,7 @@ export async function probeService(
       }, timeoutMs);
       let response: Response | undefined;
       let code: ServiceProbeCode;
+      let priceAtomic: bigint | undefined;
       try {
         const pending = Promise.resolve(
           fetchFn(new URL(path, url.origin).href, {
@@ -197,12 +201,19 @@ export async function probeService(
             65536,
             controller.signal,
           );
-          code = validate(
-            path,
-            JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
-            chain,
-            response.status,
+          const body: unknown = JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(bytes),
           );
+          code = validate(path, body, chain, response.status);
+          if (checkPriceConsistency && code === "ok" && object(body)) {
+            if (path === "/.well-known/x402") {
+              const pricing = body.pricing as { atomicAmount: string };
+              priceAtomic = BigInt(pricing.atomicAmount);
+            } else if ("price" in body) {
+              if (typeof body.price !== "string") code = "invalid_response";
+              else priceAtomic = BigInt(parsePrice(body.price, chain).amount);
+            }
+          }
         }
       } catch {
         code = controller.signal.aborted
@@ -222,13 +233,28 @@ export async function probeService(
         // Do not wait for a remote producer's cancellation to complete.
         discard(response);
       }
-      return {
+      const result: ServiceEndpointResult = {
         path,
         ok: code === "ok",
         code,
         ...(response ? { status: response.status } : {}),
       };
+      return { result, priceAtomic: result.ok ? priceAtomic : undefined };
     }),
+  );
+  const discoveryPrice = observations.find(
+    ({ result }) => result.path === "/.well-known/x402",
+  )?.priceAtomic;
+  const checks = observations.map(
+    ({ result, priceAtomic }): ServiceEndpointResult => {
+      if (
+        discoveryPrice !== undefined &&
+        priceAtomic !== undefined &&
+        priceAtomic !== discoveryPrice
+      )
+        return { ...result, ok: false, code: "invalid_response" };
+      return result;
+    },
   );
   return {
     ok: checks.every((check) => check.ok),
