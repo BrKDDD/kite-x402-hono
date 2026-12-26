@@ -98,3 +98,26 @@ test("normal primitive string identifiers remain independent and throttled", asy
   });
   expect(source.keys).toHaveLength(3);
 });
+
+test("whitespace-only client identifiers are rejected before clock or backend access", async () => {
+  for (const invalid of [" ", "   ", "\t", "\n"]) {
+    let clockReads = 0;
+    const source = memoryBackend();
+    const limiter = new EdgeRateThrottler(
+      source.backend,
+      2,
+      60,
+      () => {
+        clockReads++;
+        return 1_700_000_000_000;
+      },
+      4,
+    );
+
+    await expect(limiter.isAllowed(invalid)).rejects.toThrow(
+      "Invalid edge client identifier",
+    );
+    expect(clockReads).toBe(0);
+    expect(source.keys).toEqual([]);
+  }
+});
