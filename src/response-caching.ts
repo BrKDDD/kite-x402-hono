@@ -178,11 +178,13 @@ export class ResponseCacheStore {
     return snapshot;
   }
 
-  public clear(): void {
+  /** Clear data and, if requested, start expiry timing from a corrected clock. */
+  public clear(options: { resetClock?: boolean } = {}): void {
     this.cache.clear();
     this.cachedBytes = 0;
     this.expiries = [];
     this.expiryIndex.clear();
+    if (options.resetClock) this.lastObservedMs = Number.NEGATIVE_INFINITY;
   }
 
   private observeTime(): number {
