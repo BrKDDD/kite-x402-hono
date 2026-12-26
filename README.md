@@ -558,7 +558,13 @@ invalid values are rejected before cleanup, overwrite or capacity eviction. The
 `txHash`, `requestId`, `payerAddress`, `recipientAddress` and `network` metadata
 fields must also be non-empty primitive strings; other runtime types (including
 empty values, boxed strings and objects) are rejected before any archive state
-changes, so no caller-owned reference enters the store.
+changes, so no caller-owned reference enters the store. These identifiers must
+also have no leading or trailing whitespace, and whitespace-only values are
+rejected. Transaction keys and payer indexes only fold case, so a padded replay
+of a stored `txHash` used to be archived as a separate receipt and counted again
+in `getPayerVolume`, while a padded `payerAddress` split one payer's receipts
+and volume across two index entries. Identifiers with internal spaces are
+unchanged.
 `getPayerVolume` still sums valid receipts with arbitrary-precision bigint, so a
 total may exceed the single-transfer limit. Existing retention, FIFO, lowercase
 lookup and owned snapshots remain unchanged. This optional in-memory archive

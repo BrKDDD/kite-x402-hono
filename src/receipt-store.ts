@@ -156,6 +156,18 @@ export class ReceiptStore {
     ) {
       throw new Error("Invalid receipt");
     }
+    // 交易键和付款人索引只折叠大小写，首尾空白仍有意义：带空白的重放会被当作
+    // 另一笔交易再次归档并重复计入付款人累计量，带空白的付款人会拆分同一付款人的记录。
+    // 纯空白标识非空，此前同样会被保存。与 SettlementReconciler 一致，在清理、覆盖或淘汰前拒绝。
+    for (const identifier of [
+      snapshot.txHash,
+      snapshot.requestId,
+      snapshot.payerAddress,
+      snapshot.recipientAddress,
+      snapshot.network,
+    ]) {
+      if (identifier.trim() !== identifier) throw new Error("Invalid receipt");
+    }
     this.cleanup();
     const key = snapshot.txHash.toLowerCase();
     this.remove(key);
