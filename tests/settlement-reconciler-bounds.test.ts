@@ -59,3 +59,62 @@ test("record snapshots stateful getters so later mutations cannot store mismatch
   expect(stored?.amountAtomic).toBe(500n);
   expect(reconciler.getSummary().totalSettledAmount).toBe(500n);
 });
+
+const receipt: SettlementReceipt = {
+  txHash: "0x1111",
+  payer: "0xaaaa",
+  payTo: "0xbbbb",
+  amount: "100",
+  network: "eip155:2368",
+  timestamp: 0,
+  success: true,
+};
+
+test("an invalid timestamp cannot bind the network or reserve a transaction hash", () => {
+  const store = new SettlementReconciler();
+  expect(() =>
+    store.record({ ...receipt, network: "eip155:2366", timestamp: NaN }),
+  ).toThrow("Invalid settlement timestamp");
+  store.record(receipt);
+  expect(store.getByTxHash(receipt.txHash)?.timestamp).toBe(0);
+});
+
+test("invalid timestamps cannot evict a retained settlement or change totals", () => {
+  const store = new SettlementReconciler(1);
+  store.record(receipt);
+  const before = store.getSummary();
+  for (const timestamp of [
+    Infinity,
+    -Infinity,
+    null,
+    undefined,
+    "123",
+    new Date(0),
+  ]) {
+    expect(() =>
+      store.record({
+        ...receipt,
+        txHash: "0x2222",
+        success: false,
+        timestamp: timestamp as number,
+      }),
+    ).toThrow("Invalid settlement timestamp");
+    expect(store.getSummary()).toEqual(before);
+    expect(store.getByPayer(receipt.payer).map((r) => r.txHash)).toEqual([
+      receipt.txHash,
+    ]);
+  }
+});
+
+test("record validates and stores the same finite timestamp snapshot", () => {
+  const store = new SettlementReconciler();
+  let reads = 0;
+  store.record({
+    ...receipt,
+    get timestamp() {
+      return ++reads === 1 ? 1.5 : NaN;
+    },
+  });
+  expect(reads).toBe(1);
+  expect(store.query()[0]?.timestamp).toBe(1.5);
+});
