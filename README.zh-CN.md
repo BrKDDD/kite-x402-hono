@@ -258,7 +258,7 @@ AI 工具参与了开发；BrK 审核并负责此贡献。项目自己的 Wrappe
 仅同时携带 Origin 和 Access-Control-Request-Method 的 OPTIONS 属于免费预检，其他 OPTIONS 仍需付款。
 代理会过滤上游的 CORS 响应头，保持自身来源策略；CORS 不是服务器端鉴权。跨域响应也暴露 X-Request-ID。
 
-客户端 IP 默认取连接地址（`TRUST_PROXY_HEADERS=false`），转发头不会改变直连客户端的身份。仅在入口代理替换转发头时启用 `TRUST_PROXY_HEADERS=true`，建议同时配置 `TRUSTED_PROXY_CIDRS`（逗号分隔的 IP/CIDR）；此时从连接端向前解析代理链，到第一个非可信节点停止。未配置可信列表的兼容模式依赖隔离的入口。缺失或非法转发头回退连接地址；日志、防火墙和限流共用此身份。
+客户端 IP 默认取连接地址（`TRUST_PROXY_HEADERS=false`），转发头不会改变直连客户端的身份。仅在入口代理替换转发头时启用 `TRUST_PROXY_HEADERS=true`，建议同时配置 `TRUSTED_PROXY_CIDRS`（逗号分隔的 IP/CIDR）；此时从连接端向前解析代理链，到第一个非可信节点停止。未配置可信列表的兼容模式依赖隔离的入口。缺失或非法转发头回退连接地址；日志、防火墙和限流共用此身份。每次解析只读取一次观测到的连接地址，并以同一份校验结果进行信任判断和返回身份，getter 备份的 env 无法向校验、防火墙、限流或访问日志呈现不同地址。
 
 配置了非空 `TRUSTED_PROXY_CIDRS` 列表，但 `TRUST_PROXY_HEADERS` 关闭或未设置时，离线 `--check-config` 会提示该列表被忽略。仅填写列表不会启用转发头信任。此警告不改变启动策略、不自动启用转发头，也不会使合法配置预检失败；启用前仍须核对入口代理的信任边界。
 
