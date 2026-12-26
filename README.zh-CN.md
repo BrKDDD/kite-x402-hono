@@ -296,7 +296,7 @@ PR #52–#61 的审查结果与使用约定见 [11 月审查记录](docs/pr-revi
 
 `ReceiptMemoryCache` 提供毫秒 TTL 和 LRU 淘汰，读取及 has 查询都会更新访问顺序，输入输出均隔离复制。金额支持 uint256 范围的 bigint、十进制整数字符串或安全整数。它只保存调用者已经验证的回执，不提供支付验证、持久化防重放或自动跨链隔离；不同链和资产应使用独立实例或明确隔离的键。索引查询和对账可使用已有 ReceiptStore、SettlementReconciler。
 
-`ReceiptStore.saveReceipt` 要求 `txHash`、`requestId`、`payerAddress`、`recipientAddress` 和 `network` 均为非空原始字符串；其他运行时类型（包括空值、包装字符串和对象）会在清理、覆盖或容量淘汰前被拒绝，不会改变已有归档或累计量，也不会保留调用方对象引用。
+`ReceiptStore.saveReceipt` 要求 `txHash`、`requestId`、`payerAddress`、`recipientAddress` 和 `network` 均为非空原始字符串；其他运行时类型（包括空值、包装字符串和对象）会在清理、覆盖或容量淘汰前被拒绝，不会改变已有归档或累计量，也不会保留调用方对象引用。这些标识也不能带有首尾空白，纯空白值同样会被拒绝：交易键和付款人索引只折叠大小写，带空白的 `txHash` 重放此前会被当作另一笔回执再次归档并重复计入 `getPayerVolume`，带空白的 `payerAddress` 则会把同一付款人的回执和累计量拆到两个索引项。含内部空格的标识保持不变。
 
 `PaymentAuthCache` 仅接受原始字符串类型的缓存键、付款人地址和 scheme；非字符串输入会在修改缓存或读取时钟前被拒绝，`get()` 对字符串键返回独立的快照副本。
 
