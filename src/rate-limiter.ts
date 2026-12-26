@@ -93,18 +93,27 @@ export class AdaptiveRateLimiter {
       };
       this.buckets.set(key, bucket);
     } else {
-      // Calculate token refill
-      const elapsedSec = (nowMs - bucket.lastRefillMs) / 1000;
-      if (elapsedSec > 0) {
-        const refilled = elapsedSec * this.refillRatePerSec;
-        bucket.tokens = Math.min(this.capacity, bucket.tokens + refilled);
-        bucket.lastRefillMs = nowMs;
-      }
+      // Keep the refill baseline at the last successful debit. Storing a new
+      // balance on every denied retry accumulates floating-point error, so a
+      // client that retries can be refused after a quiet client is admitted.
+      // lastAccessMs is the monotonic observation time, so a clock rollback
+      // cannot rewind refill progress.
       bucket.lastAccessMs = Math.max(bucket.lastAccessMs, nowMs);
     }
 
-    if (bucket.tokens >= tokensToConsume) {
-      bucket.tokens -= tokensToConsume;
+    const available =
+      bucket.lastAccessMs > bucket.lastRefillMs
+        ? Math.min(
+            this.capacity,
+            bucket.tokens +
+              ((bucket.lastAccessMs - bucket.lastRefillMs) / 1000) *
+                this.refillRatePerSec,
+          )
+        : bucket.tokens;
+
+    if (available >= tokensToConsume) {
+      bucket.tokens = available - tokensToConsume;
+      bucket.lastRefillMs = bucket.lastAccessMs;
       const resetInSec = Math.ceil(
         (this.capacity - bucket.tokens) / this.refillRatePerSec,
       );
@@ -116,7 +125,7 @@ export class AdaptiveRateLimiter {
       };
     }
 
-    const deficit = tokensToConsume - bucket.tokens;
+    const deficit = tokensToConsume - available;
     const resetInSec = Math.ceil(deficit / this.refillRatePerSec);
     return {
       allowed: false,
@@ -145,9 +154,10 @@ export class AdaptiveRateLimiter {
     this.lastCleanupMs = nowMs;
     const staleThreshold = nowMs - this.cleanupIntervalMs;
     for (const [key, bucket] of this.buckets.entries()) {
+      const observedMs = Math.max(bucket.lastAccessMs, nowMs);
       const refilledTokens =
         bucket.tokens +
-        (Math.max(0, nowMs - bucket.lastRefillMs) / 1000) *
+        (Math.max(0, observedMs - bucket.lastRefillMs) / 1000) *
           this.refillRatePerSec;
       // Recreating a partially refilled bucket would grant an unearned burst.
       if (
