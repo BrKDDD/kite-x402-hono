@@ -21,7 +21,10 @@ export interface TrafficShaperConfig {
   queueTimeoutMs?: number;
 }
 
-type PendingRequest<T = any> = QueuedRequest<T> & { deadline?: number };
+type PendingRequest<T = any> = QueuedRequest<T> & {
+  deadline?: number;
+  detachAbort?: () => void;
+};
 
 export class TrafficShaper {
   private activeCount: number = 0;
@@ -62,7 +65,9 @@ export class TrafficShaper {
   public async schedule<T>(
     fn: () => Promise<T>,
     priority?: number,
+    signal?: AbortSignal,
   ): Promise<T> {
+    signal?.throwIfAborted();
     const prio = priority ?? this.config.defaultPriority;
     if (!Number.isFinite(prio)) throw new Error("Invalid priority");
 
@@ -109,11 +114,30 @@ export class TrafficShaper {
           const idx = this.queue.indexOf(item);
           if (idx !== -1) {
             this.queue.splice(idx, 1);
+            this.endWait(item);
             reject(this.queueTimeoutError());
           }
         }, this.config.queueTimeoutMs);
       }
+
+      if (signal) {
+        const abort = () => {
+          const index = this.queue.indexOf(item);
+          if (index === -1) return;
+          this.queue.splice(index, 1);
+          this.endWait(item);
+          reject(signal.reason);
+        };
+        item.detachAbort = () => signal.removeEventListener("abort", abort);
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+      }
     });
+  }
+
+  private endWait(item: PendingRequest): void {
+    clearTimeout(item.timer);
+    item.detachAbort?.();
   }
 
   private reclaimExpired() {
@@ -126,7 +150,7 @@ export class TrafficShaper {
     this.queue = this.queue.filter((item) => {
       if (item.deadline === undefined) return true;
       if (now >= item.deadline) {
-        clearTimeout(item.timer);
+        this.endWait(item);
         item.reject(this.queueTimeoutError());
         return false;
       }
@@ -149,7 +173,7 @@ export class TrafficShaper {
     ) {
       const nextItem = this.queue.shift();
       if (!nextItem) return;
-      clearTimeout(nextItem.timer);
+      this.endWait(nextItem);
       // A promise continuation can free a slot before an overdue timer fires.
       if (
         nextItem.deadline !== undefined &&
