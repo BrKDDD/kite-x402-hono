@@ -1,10 +1,25 @@
 export class LatencyHistogram {
-  private readonly buckets: number[] = [10, 25, 50, 100, 250, 500, 1000, 2500];
+  private readonly buckets: readonly number[];
   private readonly counts: number[];
   private totalCount = 0;
   private sumMs = 0;
 
-  constructor() {
+  /** Bounds are finite, nonnegative and strictly increasing, in milliseconds. */
+  constructor(
+    bounds: readonly number[] = [10, 25, 50, 100, 250, 500, 1000, 2500],
+  ) {
+    const buckets = [...bounds];
+    if (
+      buckets.length === 0 ||
+      buckets.some(
+        (bound, index) =>
+          !Number.isFinite(bound) ||
+          bound < 0 ||
+          (index > 0 && bound <= buckets[index - 1]!),
+      )
+    )
+      throw new Error("Invalid latency bucket bounds");
+    this.buckets = buckets;
     this.counts = new Array(this.buckets.length + 1).fill(0);
   }
 
