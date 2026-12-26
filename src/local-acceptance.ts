@@ -71,8 +71,9 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const postBody = '{"prompt":"本地 POST 验收","stream":false}';
     const postBytes = Buffer.from(postBody, "utf8");
     const diagnosticPaths = ["/healthz", "/readyz", "/.well-known/x402"];
-    const observedGetPaths = new Set<string>();
+    const diagnosticQueriesAbsent = new Map<string, boolean>();
     let echoRequests = 0;
+    let echoQueryAbsent = false;
     let postRequests = 0;
     let postPreserved = true;
     server = Bun.serve({
@@ -80,9 +81,20 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       port: 0,
       fetch: async (request) => {
         const url = new URL(request.url);
-        if (request.method === "GET") observedGetPaths.add(url.pathname);
+        if (
+          request.method === "GET" &&
+          diagnosticPaths.includes(url.pathname)
+        ) {
+          // Keep a query violation in the verdict for the entire probe run.
+          diagnosticQueriesAbsent.set(
+            url.pathname,
+            (diagnosticQueriesAbsent.get(url.pathname) ?? true) &&
+              url.search === "",
+          );
+        }
         if (url.pathname === "/v1/echo") {
           echoRequests++;
+          echoQueryAbsent = url.search === "";
           if (request.method !== "GET")
             return new Response(null, { status: 405 });
         }
@@ -92,6 +104,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
             request.method === "POST" &&
             url.search === "" &&
             request.headers.get("content-type") === "application/json" &&
+            !request.headers.has("content-encoding") &&
             !request.headers.has("authorization") &&
             !request.headers.has("cookie") &&
             !request.headers.has("payment-signature") &&
@@ -118,11 +131,11 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
         `service:${path}`,
         matches.length === 1 &&
           matches[0]?.ok === true &&
-          observedGetPaths.has(path) &&
+          diagnosticQueriesAbsent.get(path) === true &&
           (path !== "/readyz" || capabilitiesRequested),
       );
     }
-    observedGetPaths.clear();
+    diagnosticQueriesAbsent.clear();
     const mismatch = await probeService({
       origin,
       expectedNetwork: "mainnet",
@@ -134,7 +147,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
         mismatch.checks.length === diagnosticPaths.length &&
         diagnosticPaths.every(
           (path) =>
-            observedGetPaths.has(path) &&
+            diagnosticQueriesAbsent.get(path) === true &&
             mismatch.checks.some(
               (check) =>
                 check.path === path &&
@@ -155,7 +168,10 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const challenge = await checkPaymentChallenge(policy);
     record(
       "unpaid_challenge_matches",
-      echoRequests === before + 1 && challenge.ok && challenge.status === 402,
+      echoRequests === before + 1 &&
+        echoQueryAbsent &&
+        challenge.ok &&
+        challenge.status === 402,
     );
     before = echoRequests;
     const wrongAmount = await checkPaymentChallenge({
@@ -165,6 +181,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     record(
       "wrong_amount_rejected",
       echoRequests === before + 1 &&
+        echoQueryAbsent &&
         !wrongAmount.ok &&
         wrongAmount.code === "amount_mismatch",
     );
@@ -176,6 +193,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     record(
       "wrong_recipient_rejected",
       echoRequests === before + 1 &&
+        echoQueryAbsent &&
         !wrongRecipient.ok &&
         wrongRecipient.code === "recipient_mismatch",
     );
