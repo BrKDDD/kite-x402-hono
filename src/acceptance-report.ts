@@ -313,7 +313,9 @@ async function readSavedReport(path: string, suite: "Local" | "Delivery") {
   try {
     // Leave the BOM for parseArchivedJson to remove exactly once.
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    return parseArchivedJson(decoder.decode(await readFile(path)));
+    const bytes =
+      path === "-" ? await Bun.stdin.arrayBuffer() : await readFile(path);
+    return parseArchivedJson(decoder.decode(bytes));
   } catch {
     throw new Error(
       `${suite} acceptance report could not be read as UTF-8 JSON.`,
@@ -338,12 +340,16 @@ async function runCli(args: string[]): Promise<number> {
   }
   if (shortHelp || args.includes("--help")) {
     console.log(
-      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again.\n--json  Print the summary as JSON instead.\n-h, --help  Print this help and exit.`,
+      `${usage}\nCombine the local and delivery suites into a shareable Markdown summary.\n--from-reports  Summarize saved suite results without running the simulations again. Use - for one input read from stdin.\n--json  Print the summary as JSON instead.\n-h, --help  Print this help and exit.`,
     );
     return 0;
   }
   let report: AcceptanceEvidence;
   if (fromReports) {
+    if (options[1] === "-" && options[2] === "-") {
+      console.error("Only one input can read from stdin.");
+      return 1;
+    }
     try {
       const local = await readSavedReport(options[1]!, "Local");
       const delivery = await readSavedReport(options[2]!, "Delivery");
