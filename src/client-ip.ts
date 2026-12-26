@@ -36,9 +36,12 @@ export function clientIpResolver(
     return !!family && trusted.check(ip, family === 4 ? "ipv4" : "ipv6");
   };
   return (c) => {
+    // Accessors can return different values on each read. Validate and return
+    // the same observed socket peer so all consumers share one identity.
+    const observedPeer: unknown = c.env?.clientIp;
     const peer =
-      typeof c.env?.clientIp === "string" && isIP(c.env.clientIp)
-        ? (c.env.clientIp as string)
+      typeof observedPeer === "string" && isIP(observedPeer)
+        ? observedPeer
         : null;
     if (!trustProxyHeaders) return peer;
     // The explicit legacy flag is supported for an ingress that strips inbound
