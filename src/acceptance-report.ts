@@ -219,14 +219,27 @@ export function summarizeAcceptance(
     ...project("retries", d.retries),
   ];
   const calls = object(l.paymentCalls) ? l.paymentCalls : {};
+  const counts = [calls.verify, calls.upstream, calls.settle];
+  const noPaymentOperations = counts.every((count) => count === 0);
+  const isolation = checks.find(
+    (check) =>
+      check.suite === "diagnostics" && check.name === "no_payment_operations",
+  );
+  if (isolation?.ok && !noPaymentOperations) {
+    isolation.ok = false;
+    isolation.reason = counts.every(
+      (count) =>
+        typeof count === "number" && Number.isSafeInteger(count) && count >= 0,
+    )
+      ? "assertion_failed"
+      : "invalid_result";
+  }
   const cleanupFailures = d.cleanupFailures;
   const suites = {
     diagnostics:
       l.ok === true &&
       l.scope === "local-simulation-only" &&
-      calls.verify === 0 &&
-      calls.upstream === 0 &&
-      calls.settle === 0 &&
+      noPaymentOperations &&
       checks.filter((c) => c.suite === "diagnostics").every((c) => c.ok) &&
       Array.isArray(l.checks) &&
       l.checks.length === names.diagnostics.length,
