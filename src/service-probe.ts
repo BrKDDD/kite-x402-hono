@@ -120,8 +120,9 @@ export async function probeService(
   const origin = options.origin.trim();
   let url: URL;
   try {
-    if (/[\t\r\n]/.test(origin))
-      throw new Error("Embedded whitespace in origin");
+    // URL accepts a missing or extra slash and can interpret a path as a host.
+    if (!/^https?:\/\/[^/\\?#\s]/i.test(origin) || /[\t\r\n]/.test(origin))
+      throw new Error("Invalid origin authority");
     url = new URL(origin);
   } catch {
     throw new Error("Supply a valid service HTTP(S) origin.");
