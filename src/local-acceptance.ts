@@ -26,11 +26,18 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     FACILITATOR_URL: "http://127.0.0.1:1",
     LOG_ENABLED: "false",
   };
+  const expectedAmount = "1000000000000000";
   const record = (name: string, ok: boolean) => checks.push({ name, ok });
   let server: ReturnType<typeof Bun.serve> | undefined;
   try {
     const preflight = checkConfig(env);
-    record("valid_configuration", preflight.ok);
+    record(
+      "valid_configuration",
+      preflight.ok &&
+        preflight.summary?.network === "eip155:2368" &&
+        preflight.summary.asset === "pieUSD" &&
+        preflight.summary.priceAtomic === expectedAmount,
+    );
     const invalid = checkConfig({ ...env, PAY_TO: "invalid" });
     record(
       "invalid_configuration_rejected",
@@ -159,7 +166,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const policy = {
       url: `${origin}/v1/echo`,
       expectedNetwork: "testnet",
-      expectedAmount: "1000000000000000",
+      expectedAmount,
       expectedPayTo: env.PAY_TO,
       timeoutMs: 2000,
     };
