@@ -76,3 +76,54 @@ test("/.well-known/x402 reflects mainnet network and 6 decimal USDC.e asset", as
   expect(body.pricing.atomicAmount).toBe("5000");
   expect(events).toEqual([]);
 });
+
+for (const network of ["mainnet", "testnet"]) {
+  test(`agents can match the ${network} discovery quote to GET and POST payment requirements`, async () => {
+    const { app, events } = harness({
+      env: {
+        KITE_NETWORK: network,
+        PRICE_USD: "0.123456",
+        PAY_TO: "0x" + "ab".repeat(20),
+      },
+    });
+    const discovery = await app.request("/.well-known/x402");
+    expect(discovery.status).toBe(200);
+    const metadata = (await discovery.json()) as {
+      x402Version: number;
+      scheme: string;
+      network: string;
+      asset: { address: string; name: string; version: string };
+      pricing: { atomicAmount: string; payTo: string };
+    };
+    for (const method of ["GET", "POST"]) {
+      const response = await app.request("/v1/echo", {
+        method,
+        ...(method === "POST"
+          ? { body: "{}", headers: { "Content-Type": "application/json" } }
+          : {}),
+      });
+      expect(response.status).toBe(402);
+      const header = response.headers.get("payment-required");
+      expect(header).toBeTruthy();
+      const challenge = JSON.parse(
+        Buffer.from(header!, "base64").toString("utf8"),
+      );
+      expect(challenge.x402Version).toBe(metadata.x402Version);
+      // A client must find all advertised terms in the same alternative.
+      expect(challenge.accepts).toContainEqual(
+        expect.objectContaining({
+          network: metadata.network,
+          scheme: metadata.scheme,
+          asset: metadata.asset.address,
+          amount: metadata.pricing.atomicAmount,
+          payTo: metadata.pricing.payTo,
+          extra: expect.objectContaining({
+            name: metadata.asset.name,
+            version: metadata.asset.version,
+          }),
+        }),
+      );
+    }
+    expect(events).toEqual([]);
+  });
+}
