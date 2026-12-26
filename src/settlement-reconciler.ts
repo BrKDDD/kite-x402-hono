@@ -138,6 +138,9 @@ export class SettlementReconciler {
       throw new Error("Invalid settlement amount");
     const amountAtomic = parsedAmount ?? 0n;
 
+    if (!Number.isFinite(snapshot.timestamp))
+      throw new Error("Invalid settlement timestamp");
+
     const txKey = snapshot.txHash.toLowerCase();
     const payerKey = snapshot.payer.toLowerCase();
     if (this.receiptsByTx.has(txKey)) return;

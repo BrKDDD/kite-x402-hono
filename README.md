@@ -520,6 +520,11 @@ telemetry, and only successful amounts enter the total. `query()` snapshots the
 the same observed values for getter-backed filters. These caller-supplied
 records remain in-memory bookkeeping, not independent proof of chain settlement.
 
+`SettlementReconciler.record()` requires a finite number for `timestamp` on both
+successful and failed receipts. Invalid timestamps throw `Invalid settlement timestamp`
+before network binding, deduplication or eviction. Convert a JavaScript `Date`
+to a number with `getTime()` before recording it.
+
 `SettlementReconciler.record()` also requires `txHash`, `payer`, `payTo` and
 `network` to be primitive strings. JavaScript callers that pass numbers, objects
 or boxed `String` values previously hit a `TypeError` from `toLowerCase()`/`trim()`,
