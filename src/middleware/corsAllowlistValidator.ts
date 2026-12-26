@@ -11,12 +11,36 @@ export interface CorsAllowlistOptions {
 export function corsAllowlistValidator(
   options: CorsAllowlistOptions,
 ): MiddlewareHandler {
-  const patterns = options.allowedDomains.map((p) => {
+  if (typeof options !== "object" || options === null) {
+    throw new Error("Invalid CORS allowlist options");
+  }
+  const allowedDomains: unknown = options.allowedDomains;
+  if (!Array.isArray(allowedDomains)) {
+    throw new Error("Invalid allowed domains");
+  }
+  const patterns = allowedDomains.map((p: unknown) => {
     if (typeof p === "string") {
       if (!isSerializedOrigin(p)) throw new Error("Invalid allowed origin");
       return p;
     }
-    return new RegExp(p.source, p.flags.replace(/[gy]/g, ""));
+    // Only real RegExp instances are patterns; RegExp-like plain objects or
+    // boxed strings must not be coerced into matchers.
+    if (!(p instanceof RegExp)) throw new Error("Invalid allowed origin");
+    let source: unknown;
+    let flags: unknown;
+    try {
+      source = p.source;
+      flags = p.flags;
+    } catch {
+      throw new Error("Invalid allowed origin");
+    }
+    if (typeof source !== "string" || typeof flags !== "string")
+      throw new Error("Invalid allowed origin");
+    try {
+      return new RegExp(source, flags.replace(/[gy]/g, ""));
+    } catch {
+      throw new Error("Invalid allowed origin");
+    }
   });
   const credentials = options.credentials === true;
   const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
