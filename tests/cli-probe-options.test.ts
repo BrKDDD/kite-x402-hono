@@ -74,6 +74,15 @@ test("rejects repeated --probe-service and --network options before HTTP request
         server.url.origin,
         "--network",
         "testnet",
+        "--check-price-consistency",
+        "--check-price-consistency",
+        "--json",
+      ],
+      [
+        "--probe-service",
+        server.url.origin,
+        "--network",
+        "testnet",
         "--network",
         "mainnet",
         "--json",
@@ -115,6 +124,68 @@ test("rejects repeated --probe-service and --network options before HTTP request
   } finally {
     await server.stop(true);
   }
+});
+
+test("price comparison is opt-in and reports only the stale endpoint", async () => {
+  const { app, events } = harness();
+  let stale = true;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request) => {
+      const response = await app.fetch(request);
+      if (!stale || new URL(request.url).pathname !== "/readyz")
+        return response;
+      return Response.json({ ...(await response.json()), price: "$0.002" });
+    },
+  });
+  try {
+    const args = [
+      "--probe-service",
+      server.url.origin,
+      "--network",
+      "testnet",
+      "--json",
+    ];
+    expect((await runCli(args)).code).toBe(0);
+    const strict = [...args, "--check-price-consistency"];
+    const mismatch = await runCli(strict);
+    expect(mismatch.code).toBe(1);
+    expect(mismatch.stderr).toBe("");
+    expect(mismatch.stdout).not.toContain("$0.002");
+    const report = JSON.parse(mismatch.stdout);
+    expect(report.ok).toBe(false);
+    expect(report.checks.filter((c: { ok: boolean }) => !c.ok)).toEqual([
+      { path: "/readyz", status: 200, ok: false, code: "invalid_response" },
+    ]);
+    stale = false;
+    expect((await runCli(strict)).code).toBe(0);
+    expect(events).toEqual([]);
+  } finally {
+    await server.stop(true);
+  }
+});
+
+test("price comparison cannot start the gateway or run another diagnostic", async () => {
+  for (const mode of [
+    [],
+    ["--check-config"],
+    ["--check-challenge", "https://example.com"],
+  ]) {
+    const result = await runCli(
+      [...mode, "--check-price-consistency", "--json"],
+      { cli: join(fixture, "cli.ts"), cwd: fixture },
+    );
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toEqual({
+      ok: false,
+      error: "--check-price-consistency requires --probe-service.",
+    });
+  }
+  expect((await runCli(["--help"])).stdout).toContain(
+    "--check-price-consistency",
+  );
 });
 
 test("rejects missing values before loading service-probe dependencies", async () => {

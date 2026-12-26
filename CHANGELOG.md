@@ -2,6 +2,9 @@
 
 ## 0.9.0
 
+- Add optional `--check-price-consistency` to service probes, accept one archived input from stdin and verify recorded delivery statuses and payment isolation.
+- Allow cancellation while waiting in the traffic queue. Denied rate-limit retries no longer delay token refill. Edge throttling rejects blank client identifiers.
+
 - Treat late payment challenge responses and errors as timeouts even when synchronous work delays the timer callback. A cancellation already observed by the checker retains its original result.
 - Configure unpaid service and payment challenge diagnostics with `--timeout-ms` (1–300000 ms). Probes request fresh responses, and challenge URLs reject empty fragment delimiters.
 - Warn during configuration preflight if a custom upstream authentication header has no replacement value. Repeated shutdown signals no longer interrupt a graceful drain.
