@@ -51,3 +51,48 @@ for (const { value, expected } of cases) {
     }
   });
 }
+
+// Successful responses follow the fresh delivery, cached replay, recovery,
+// and recovery replay order in the loopback fixture.
+for (const [position, scenario, retry] of [
+  [2, "success", "cached_success"],
+  [3, "upstream_failure", "upstream_recovery"],
+  [4, "upstream_failure", "upstream_recovery"],
+] as const) {
+  for (const value of [null, "private", "private, No-Store"]) {
+    test(`${retry} response ${position} with Cache-Control ${value ?? "missing"}`, async () => {
+      const expected = await runDeliveryAcceptance();
+      expect(expected.ok).toBe(true);
+      if (value !== "private, No-Store") {
+        expected.ok = false;
+        expected.scenarios.find((row) => row.name === scenario)!.ok = false;
+        expected.retries.find((row) => row.name === retry)!.ok = false;
+      }
+
+      const realFetch = globalThis.fetch;
+      let successes = 0;
+      const mock = spyOn(globalThis, "fetch").mockImplementation((async (
+        input,
+        init,
+      ) => {
+        const response = await realFetch(input, init);
+        if (response.status !== 200 || ++successes !== position)
+          return response;
+        const headers = new Headers(response.headers);
+        if (value === null) headers.delete("cache-control");
+        else headers.set("cache-control", value);
+        return new Response(response.body, {
+          status: response.status,
+          headers,
+        });
+      }) as typeof fetch);
+      try {
+        const report = await runDeliveryAcceptance();
+        expect(successes).toBe(4);
+        expect(report).toEqual(expected);
+      } finally {
+        mock.mockRestore();
+      }
+    });
+  }
+}
