@@ -67,3 +67,50 @@ test("a malformed advertised price fails only the affected endpoint", async () =
     { path: "/readyz", ok: false, code: "invalid_response", status: 200 },
   ]);
 });
+
+for (const network of ["mainnet", "testnet"] as const) {
+  test(`price consistency detects one micro-dollar of drift beyond Number precision on ${network}`, async () => {
+    const asset = KITE_NETWORKS[network];
+    // These distinct quotes round to the same JavaScript Number.
+    const price = "9007199254740993.000001";
+    const stale = "9007199254740993.000002";
+    const atomicAmount =
+      network === "mainnet"
+        ? "9007199254740993000001"
+        : "9007199254740993000001000000000000";
+    for (const stalePath of ["/healthz", "/readyz"]) {
+      const report = await probeService(
+        {
+          origin: "https://gateway.example",
+          expectedNetwork: network,
+          checkPriceConsistency: true,
+        },
+        async (url) => {
+          const path = new URL(url).pathname;
+          if (path === "/.well-known/x402") {
+            return Response.json({
+              network: asset.network,
+              x402Version: 2,
+              scheme: "exact",
+              asset: { address: asset.asset, decimals: asset.decimals },
+              pricing: {
+                atomicAmount,
+                payTo: "0x0000000000000000000000000000000000000001",
+              },
+            });
+          }
+          return Response.json({
+            ok: true,
+            network: asset.network,
+            asset: asset.symbol,
+            price: path === stalePath ? stale : price,
+          });
+        },
+      );
+      expect(report.ok).toBe(false);
+      expect(report.checks.filter((check) => !check.ok)).toEqual([
+        { path: stalePath, ok: false, code: "invalid_response", status: 200 },
+      ]);
+    }
+  });
+}
