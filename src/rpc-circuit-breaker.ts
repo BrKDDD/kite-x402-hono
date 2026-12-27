@@ -22,6 +22,8 @@ export class RpcCircuitBreakerManager {
   private readonly config: CircuitBreakerConfig;
 
   constructor(urls: string[], config?: Partial<CircuitBreakerConfig>) {
+    if (!Array.isArray(urls))
+      throw new Error("RPC endpoints must be an array of nonempty strings");
     if (urls.length === 0) throw new Error("At least one RPC URL is required");
     // 记录成败以 URL 为键；重复配置必须共用同一熔断状态，不能留下健康影子。
     const endpoints = [...new Set(urls)];

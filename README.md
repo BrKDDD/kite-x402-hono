@@ -861,4 +861,7 @@ Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
 `recordSuccess` or cooldown recovery ends the streak, so a subsequent failure
 starts from its own timestamp; other endpoints retain independent state. Non-finite
 clocks remain invalid. This local rule does not provide monotonic elapsed timing,
-cross-worker coordination or protection from forward wall-clock jumps.
+cross-worker coordination or protection from forward wall-clock jumps. The
+constructor accepts only an array of nonempty string endpoints, rejecting strings,
+array-like objects and other coercible values rather than treating their
+characters or properties as endpoints.
