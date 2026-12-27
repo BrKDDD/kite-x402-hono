@@ -19,26 +19,25 @@ export const createSchemeValidator = (
     | undefined
     | Promise<VerifiedPaymentMetadata | undefined>,
 ) => {
-  if (
-    !policy.acceptedSchemes.length ||
-    !Number.isFinite(policy.minAmountUsd) ||
-    policy.minAmountUsd < 0
-  )
-    throw new Error("Invalid payment policy");
-  // 初始化后的路由策略独立于调用方配置；复用或修改原对象不能放宽准入条件。
+  // 校验将实际安装的同一份策略，避免配置 getter 在检查后替换准入条件。
   const acceptedSchemes = [...policy.acceptedSchemes];
+  if (!acceptedSchemes.length) throw new Error("Invalid payment policy");
   const minAmountUsd = policy.minAmountUsd;
+  if (!Number.isFinite(minAmountUsd) || minAmountUsd < 0)
+    throw new Error("Invalid payment policy");
   const facilitatorRequired = policy.facilitatorRequired;
   return async (c: Context, next: Next) => {
     const payment = await resolve?.(c);
-    // 必须由可信服务端明确确认；字符串或对象的真值不能替代验证结果。
-    if (
-      !payment ||
-      !acceptedSchemes.includes(payment.scheme) ||
-      !Number.isFinite(payment.amountUsd) ||
-      payment.amountUsd < minAmountUsd ||
-      (facilitatorRequired && payment.facilitatorVerified !== true)
-    ) {
+    let admitted = false;
+    // 方案不匹配时仍不读取金额；可信 resolver 的元数据不等于链上结算证明。
+    if (payment && acceptedSchemes.includes(payment.scheme)) {
+      const amountUsd = payment.amountUsd;
+      admitted =
+        Number.isFinite(amountUsd) &&
+        amountUsd >= minAmountUsd &&
+        (!facilitatorRequired || payment.facilitatorVerified === true);
+    }
+    if (!admitted) {
       return c.json({ error: "payment_policy_not_satisfied" }, 402, {
         "cache-control": "no-store",
       });
