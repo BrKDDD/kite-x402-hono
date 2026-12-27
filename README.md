@@ -780,6 +780,9 @@ Human-readable changed check names escape line separators and other C0/C1
 control characters. Literal backslashes are doubled so a name containing
 `\n` displays as `\\n`, distinct from a line feed shown as `\n`.
 `--json` preserves the original names.
+Each summary, suite and check field is read once before classification, so
+getter-backed evidence cannot label a change differently from its before/after
+evidence.
 
 Saved reports passed to `--from-reports` may use UTF-8 with or without a leading byte order mark (BOM).
 

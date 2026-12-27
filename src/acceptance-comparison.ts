@@ -30,24 +30,33 @@ export interface AcceptanceCheckComparison {
   after: Pick<Check, "ok" | "reason"> | null;
 }
 
+type SnapshotCheck = Pick<Check, "suite" | "name" | "ok" | "reason">;
+
+/** Read each check field once; callers may expose mutable evidence getters. */
+function snapshotCheck(check: Check): SnapshotCheck {
+  const { suite, name, ok, reason } = check;
+  return { suite, name, ok, reason };
+}
+
 function indexChecks(checks: readonly Check[], side: "baseline" | "current") {
-  const index = new Map<string, Check>();
+  const index = new Map<string, SnapshotCheck>();
   for (const [position, check] of checks.entries()) {
+    const snapshot = snapshotCheck(check);
     // Suite identifiers cannot contain a colon; check names may contain one.
-    const key = check.suite + ":" + check.name;
+    const key = snapshot.suite + ":" + snapshot.name;
     if (index.has(key)) {
       throw new Error(
         `Duplicate acceptance check in ${side} summary at checks[${position}].`,
       );
     }
-    index.set(key, check);
+    index.set(key, snapshot);
   }
   return index;
 }
 
 function classify(
-  before: Check | undefined,
-  after: Check | undefined,
+  before: SnapshotCheck | undefined,
+  after: SnapshotCheck | undefined,
 ): AcceptanceCheckComparison["change"] {
   if (!before) return "added";
   if (!after) return "removed";
@@ -71,17 +80,17 @@ export function compareAcceptanceOutcomes(
   baseline: AcceptanceEvidence,
   current: AcceptanceEvidence,
 ): AcceptanceOutcomeComparison {
+  const { ok: baselineOk, suites: baselineSuites } = baseline;
+  const { ok: currentOk, suites: currentSuites } = current;
+  const baselineDiagnostics = baselineSuites.diagnostics;
+  const baselineDelivery = baselineSuites.delivery;
+  const currentDiagnostics = currentSuites.diagnostics;
+  const currentDelivery = currentSuites.delivery;
   return {
-    overall: compareStatus(baseline.ok, current.ok),
+    overall: compareStatus(baselineOk, currentOk),
     suites: {
-      diagnostics: compareStatus(
-        baseline.suites.diagnostics,
-        current.suites.diagnostics,
-      ),
-      delivery: compareStatus(
-        baseline.suites.delivery,
-        current.suites.delivery,
-      ),
+      diagnostics: compareStatus(baselineDiagnostics, currentDiagnostics),
+      delivery: compareStatus(baselineDelivery, currentDelivery),
     },
   };
 }
@@ -90,14 +99,16 @@ export function compareAcceptanceChecks(
   baseline: AcceptanceEvidence,
   current: AcceptanceEvidence,
 ): AcceptanceCheckComparison[] {
-  const previousChecks = indexChecks(baseline.checks, "baseline");
-  const currentChecks = indexChecks(current.checks, "current");
+  const baselineChecks = baseline.checks;
+  const currentChecks = current.checks;
+  const previousChecks = indexChecks(baselineChecks, "baseline");
+  const currentChecksIndex = indexChecks(currentChecks, "current");
   const result: AcceptanceCheckComparison[] = [];
   for (const key of Array.from(
-    new Set([...previousChecks.keys(), ...currentChecks.keys()]),
+    new Set([...previousChecks.keys(), ...currentChecksIndex.keys()]),
   ).sort()) {
     const before = previousChecks.get(key);
-    const after = currentChecks.get(key);
+    const after = currentChecksIndex.get(key);
     const { suite, name } = (before ?? after)!;
     result.push({
       suite,
