@@ -65,7 +65,32 @@ export function createPaymentProtection(
   const facilitator: FacilitatorClient = {
     getSupported: () => base.getSupported(),
     verify: async (payload, requirements) => {
-      const result = await base.verify(payload, requirements);
+      const observed = await base.verify(payload, requirements);
+      // The x402 middleware reads the returned result's `isValid` again after
+      // this wrapper decides whether to reserve the nonce. Snapshot every field
+      // once so admission, nonce reservation and settlement all observe the
+      // same verification result even when it is accessor-backed.
+      const result: typeof observed = { ...observed };
+      // Spread skips prototype getters and non-enumerable SDK fields. Only
+      // fill missing fields so an own getter is never evaluated twice.
+      for (const field of [
+        "isValid",
+        "payer",
+        "invalidReason",
+        "invalidMessage",
+        "extensions",
+        "extensionResponses",
+        "extra",
+      ] as const) {
+        if (!Object.hasOwn(result, field) && field in observed) {
+          Object.defineProperty(result, field, {
+            value: observed[field],
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+      }
       const scope = storage.getStore();
       if (result.isValid && guard && scope) {
         const authorization = readAuthorization(payload);

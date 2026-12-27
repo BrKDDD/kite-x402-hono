@@ -226,7 +226,8 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
               retry.status === 200 &&
               retryBody ===
                 JSON.stringify({ result: "synthetic-protected-content" }) &&
-              !!receipt;
+              !!receipt &&
+              hasNoStore(retry.headers.get("cache-control"));
             if (name === "success") {
               return (
                 delivered &&
@@ -249,6 +250,7 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
             return (
               recoveredUpstream &&
               replay.status === 200 &&
+              hasNoStore(replay.headers.get("cache-control")) &&
               replay.headers.get("idempotent-replayed") === "true" &&
               replay.headers.get("payment-response") === receipt &&
               replayBody === retryBody &&

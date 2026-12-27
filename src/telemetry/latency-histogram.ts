@@ -32,17 +32,21 @@ export class LatencyHistogram {
     this.totalCount++;
     this.sumMs = totalMs;
 
-    let placed = false;
-    for (let i = 0; i < this.buckets.length; i++) {
-      if (durationMs <= this.buckets[i]!) {
-        this.counts[i] = (this.counts[i] ?? 0) + 1;
-        placed = true;
-        break;
-      }
+    if (durationMs <= this.buckets[0]!) {
+      this.counts[0]!++;
+      return;
     }
-    if (!placed) {
-      this.counts[this.counts.length - 1] = (this.counts.at(-1) ?? 0) + 1;
+    // Find the first inclusive upper bound. The insertion point past the
+    // final bound is the overflow counter. Keep the default eight-bucket scan.
+    let low = 1;
+    let high = this.buckets.length;
+    while (high - low > 8) {
+      const mid = low + ((high - low) >>> 1);
+      if (durationMs > this.buckets[mid]!) low = mid + 1;
+      else high = mid;
     }
+    while (low < high && durationMs > this.buckets[low]!) low++;
+    this.counts[low]!++;
   }
 
   public getStats() {

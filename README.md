@@ -31,6 +31,7 @@ in `.env`. For an automatically assigned port, use `EXAMPLE_UPSTREAM_PORT=0` and
 copy the URL the example prints into `UPSTREAM_URL`.
 Run `bun run example --help` to see the available port settings. Send `GET /healthz` directly to the example's loopback URL to check availability.
 Use `GET /fail` or `POST /fail` on the local example upstream to simulate a 503 response.
+For a repeatable 429 response with `Retry-After: 5`, send GET or POST directly to the example's `/rate-limited` route.
 Use `curl -N http://127.0.0.1:8081/events` against the example's port to inspect a finite UTF-8 event stream. This fixture provides two events for testing content type and body preservation.
 
 In another terminal in the same directory:
@@ -203,7 +204,7 @@ Compatibility notes:
 - Unmatched or unknown routes return structured JSON `404 {"error":"not_found"}` with
   `Cache-Control: no-store` rather than unformatted plaintext error responses.
 
-Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. If committing the reservation before settlement fails (for example, on a non-finite local clock), the request releases the lease for retry instead of leaving the nonce in-flight. Before reserving a nonce, the middleware snapshots the facilitator's verified payer and the authorization payload/authorization lookups once, so stateful getters cannot reserve a different identity or nonce than the verified payment. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
+Active nonce reservations remain held until their request finishes or settlement begins. The legacy `inFlightTtlMs` option is retained but does not evict active work. The middleware uses owner-bound reservations so an old request cannot release a replacement. If committing the reservation before settlement fails (for example, on a non-finite local clock), the request releases the lease for retry instead of leaving the nonce in-flight. Before reserving a nonce, the middleware snapshots the facilitator's verification result once (including `isValid` and the verified payer) and reads the authorization payload/authorization lookups once, so stateful getters cannot reserve a different identity or nonce than the verified payment or let the SDK admit a payment the wrapper rejected. Consumed retention remains process-local and time-limited; persistent or multi-process coordination belongs to the application.
 
 The nonce guard clamps valid clock observations across reads and writes. A
 backward wall-clock correction before settlement cannot start consumed retention
@@ -780,6 +781,9 @@ Human-readable changed check names escape line separators and other C0/C1
 control characters. Literal backslashes are doubled so a name containing
 `\n` displays as `\\n`, distinct from a line feed shown as `\n`.
 `--json` preserves the original names.
+Each summary, suite and check field is read once before classification, so
+getter-backed evidence cannot label a change differently from its before/after
+evidence.
 
 Saved reports passed to `--from-reports` may use UTF-8 with or without a leading byte order mark (BOM).
 
@@ -861,4 +865,7 @@ Recovery retains the strict `now - lastFailureTime > cooldownPeriodMs` boundary.
 `recordSuccess` or cooldown recovery ends the streak, so a subsequent failure
 starts from its own timestamp; other endpoints retain independent state. Non-finite
 clocks remain invalid. This local rule does not provide monotonic elapsed timing,
-cross-worker coordination or protection from forward wall-clock jumps.
+cross-worker coordination or protection from forward wall-clock jumps. The
+constructor accepts only an array of nonempty string endpoints, rejecting strings,
+array-like objects and other coercible values rather than treating their
+characters or properties as endpoints.

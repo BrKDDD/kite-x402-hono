@@ -79,7 +79,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const postBody = '{"prompt":"本地 POST 验收","stream":false}';
     const postBytes = Buffer.from(postBody, "utf8");
     const diagnosticPaths = ["/healthz", "/readyz", "/.well-known/x402"];
-    const diagnosticQueriesAbsent = new Map<string, boolean>();
+    const validDiagnosticGets = new Map<string, boolean>();
     let echoRequests = 0;
     let echoQueryAbsent = false;
     let postRequests = 0;
@@ -93,11 +93,10 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
           request.method === "GET" &&
           diagnosticPaths.includes(url.pathname)
         ) {
-          // Keep a query violation in the verdict for the entire probe run.
-          diagnosticQueriesAbsent.set(
+          // Each path must receive exactly one query-free GET per probe run.
+          validDiagnosticGets.set(
             url.pathname,
-            (diagnosticQueriesAbsent.get(url.pathname) ?? true) &&
-              url.search === "",
+            !validDiagnosticGets.has(url.pathname) && url.search === "",
           );
         }
         if (url.pathname === "/v1/echo") {
@@ -149,11 +148,11 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
         `service:${path}`,
         matches.length === 1 &&
           matches[0]?.ok === true &&
-          diagnosticQueriesAbsent.get(path) === true &&
+          validDiagnosticGets.get(path) === true &&
           (path !== "/readyz" || capabilitiesRequested),
       );
     }
-    diagnosticQueriesAbsent.clear();
+    validDiagnosticGets.clear();
     const mismatch = await probeService({
       origin,
       expectedNetwork: "mainnet",
@@ -165,7 +164,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
         mismatch.checks.length === diagnosticPaths.length &&
         diagnosticPaths.every(
           (path) =>
-            diagnosticQueriesAbsent.get(path) === true &&
+            validDiagnosticGets.get(path) === true &&
             mismatch.checks.some(
               (check) =>
                 check.path === path &&
@@ -221,17 +220,29 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       method: "POST" as const,
       jsonBody: postBody,
     };
+    // Check each POST diagnostic separately so a duplicate request on the
+    // first call cannot hide a skipped request on the second call.
+    let beforePost = postRequests;
     const post = await checkPaymentChallenge(postPolicy);
+    const firstPostRequests = postRequests - beforePost;
     record("post_challenge_matches", post.ok && post.status === 402);
+    beforePost = postRequests;
     const postWrongAmount = await checkPaymentChallenge({
       ...postPolicy,
       expectedAmount: "1",
     });
+    const secondPostRequests = postRequests - beforePost;
     record(
       "post_wrong_amount_rejected",
       !postWrongAmount.ok && postWrongAmount.code === "amount_mismatch",
     );
-    record("post_request_preserved", postRequests === 2 && postPreserved);
+    record(
+      "post_request_preserved",
+      postRequests === 2 &&
+        firstPostRequests === 1 &&
+        secondPostRequests === 1 &&
+        postPreserved,
+    );
   } catch {
     // Never include raw exception messages or local configuration in evidence.
     record("acceptance_execution", false);

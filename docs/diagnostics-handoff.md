@@ -49,6 +49,19 @@ The second and third rows are options to `bun dist/cli.js`. Replace placeholders
 with independently confirmed operator values; do not infer policy from untrusted offers.
 第二、三行是 CLI 参数；占位值必须独立确认，不从不可信报价抄取预期策略。
 
+## Check prices during a rollout / 滚动更新时核对价格
+
+For a local testnet gateway, run the probe with price consistency enabled.
+对本地测试网网关执行以下命令，核对各诊断接口报告的价格。
+
+```sh
+bun dist/cli.js --probe-service http://127.0.0.1:8080 --network testnet --check-price-consistency --json
+```
+
+Read `checks` by path. First confirm that `/.well-known/x402` passed. The probe compares each supplied health or readiness price with the discovery amount in atomic units. A mismatch can produce `invalid_response` even with HTTP 200. A missing optional price skips that comparison.
+
+按路径查看 `checks`，先确认 `/.well-known/x402` 通过。探测器将健康和就绪接口提供的价格换算为最小单位，再与服务发现接口的金额比较。即使 HTTP 状态为 200，金额不一致也可能导致 `invalid_response`。接口省略可选价格时会跳过该项价格比较。
+
 ## Retry and failure limits / 重试与失败边界
 
 The delivery runner explicitly installs an in-memory nonce guard. Cached success

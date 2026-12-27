@@ -21,15 +21,13 @@ test("local acceptance detects a health request sent to readiness instead", asyn
     const report = await runLocalAcceptance();
     expect(rerouted).toBe(true);
     expect(report.checks).toContainEqual({
-      name: "service:/readyz",
-      ok: true,
-    });
-    expect(report.checks).toContainEqual({
       name: "wrong_network_rejected",
       ok: true,
     });
+    // The reroute skips health and sends a second GET to readiness.
     expect(report.checks.filter((check) => !check.ok)).toEqual([
       { name: "service:/healthz", ok: false },
+      { name: "service:/readyz", ok: false },
     ]);
     expect(report.ok).toBe(false);
     expect(report.paymentCalls).toEqual({ verify: 0, upstream: 0, settle: 0 });
