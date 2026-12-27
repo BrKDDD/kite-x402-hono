@@ -65,7 +65,12 @@ export function createPaymentProtection(
   const facilitator: FacilitatorClient = {
     getSupported: () => base.getSupported(),
     verify: async (payload, requirements) => {
-      const result = await base.verify(payload, requirements);
+      const observed = await base.verify(payload, requirements);
+      // The x402 middleware reads the returned result's `isValid` again after
+      // this wrapper decides whether to reserve the nonce. Snapshot every field
+      // once so admission, nonce reservation and settlement all observe the
+      // same verification result even when it is accessor-backed.
+      const result: typeof observed = { ...observed };
       const scope = storage.getStore();
       if (result.isValid && guard && scope) {
         const authorization = readAuthorization(payload);
