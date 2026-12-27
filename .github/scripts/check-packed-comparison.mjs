@@ -11,8 +11,9 @@ const [baseline, installed] = process.argv.slice(2);
 const regressionFlag = "--fail-on-regression";
 const currentFlag = "--require-current-pass";
 
-function compare(before, after, expectedCode, flags = [regressionFlag]) {
+function compare(before, after, expectedCode, flags = [regressionFlag], input) {
   const result = spawnSync("bun", [cli, before, after, "--json", ...flags], {
+    input,
     encoding: "utf8",
     timeout: 15000,
   });
@@ -44,6 +45,14 @@ try {
   const failed = join(directory, "simulated regression.json");
   writeFileSync(failed, JSON.stringify(sample));
   const regression = compare(installed, failed, 2);
+  assert.deepEqual(
+    compare(installed, "-", 2, [regressionFlag], readFileSync(failed)),
+    regression,
+  );
+  assert.deepEqual(
+    compare("-", failed, 2, [currentFlag], readFileSync(installed)),
+    regression,
+  );
   const recovery = compare(failed, installed, 0);
   // A repeated failure has no new regression, but still blocks a strict release.
   const persistent = compare(failed, failed, 0);
