@@ -79,7 +79,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     const postBody = '{"prompt":"本地 POST 验收","stream":false}';
     const postBytes = Buffer.from(postBody, "utf8");
     const diagnosticPaths = ["/healthz", "/readyz", "/.well-known/x402"];
-    const diagnosticQueriesAbsent = new Map<string, boolean>();
+    const validDiagnosticGets = new Map<string, boolean>();
     let echoRequests = 0;
     let echoQueryAbsent = false;
     let postRequests = 0;
@@ -93,11 +93,10 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
           request.method === "GET" &&
           diagnosticPaths.includes(url.pathname)
         ) {
-          // Keep a query violation in the verdict for the entire probe run.
-          diagnosticQueriesAbsent.set(
+          // Each path must receive exactly one query-free GET per probe run.
+          validDiagnosticGets.set(
             url.pathname,
-            (diagnosticQueriesAbsent.get(url.pathname) ?? true) &&
-              url.search === "",
+            !validDiagnosticGets.has(url.pathname) && url.search === "",
           );
         }
         if (url.pathname === "/v1/echo") {
@@ -149,11 +148,11 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
         `service:${path}`,
         matches.length === 1 &&
           matches[0]?.ok === true &&
-          diagnosticQueriesAbsent.get(path) === true &&
+          validDiagnosticGets.get(path) === true &&
           (path !== "/readyz" || capabilitiesRequested),
       );
     }
-    diagnosticQueriesAbsent.clear();
+    validDiagnosticGets.clear();
     const mismatch = await probeService({
       origin,
       expectedNetwork: "mainnet",
@@ -165,7 +164,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
         mismatch.checks.length === diagnosticPaths.length &&
         diagnosticPaths.every(
           (path) =>
-            diagnosticQueriesAbsent.get(path) === true &&
+            validDiagnosticGets.get(path) === true &&
             mismatch.checks.some(
               (check) =>
                 check.path === path &&
