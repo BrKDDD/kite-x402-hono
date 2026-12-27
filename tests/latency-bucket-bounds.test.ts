@@ -23,6 +23,21 @@ test("a configured histogram distinguishes long facilitator observations", () =>
   );
 });
 
+test("large irregular bounds include exact edges and keep overflow separate", () => {
+  const bounds = Array.from({ length: 257 }, (_, i) => (i * (i + 1)) / 2);
+  const histogram = new LatencyHistogram(bounds);
+  for (const bound of bounds) {
+    histogram.record(bound);
+    histogram.record(bound + 0.25);
+  }
+  const stats = histogram.getStats();
+  expect(stats.buckets).toEqual(
+    bounds.map((le, i) => ({ le, count: i === 0 ? 1 : 2 })),
+  );
+  expect(stats.overflowCount).toBe(1);
+  expect(stats.totalCount).toBe(bounds.length * 2);
+});
+
 test.each([[[]], [[-1]], [[10, 10]], [[10, 5]], [[Number.NaN]], [[Infinity]]])(
   "invalid histogram bounds %j are rejected at construction",
   (bounds) => {
