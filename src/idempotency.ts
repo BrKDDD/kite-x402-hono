@@ -268,6 +268,12 @@ export class IdempotencyCache {
     const record = this.records.get(key);
     if (!record) return;
     assertLifetime(ttlMs, now);
+    // A non-Uint8Array body has no byteLength (or a misleading one). Reading it
+    // turns cachedBytes into NaN, and NaN comparisons never exceed maxBytes, so
+    // later writes bypass the byte budget. Strings also become an empty replay.
+    // Reject before reclaiming, replacing, or dropping the reservation.
+    if (!(body instanceof Uint8Array))
+      throw new Error("Invalid idempotency response body");
     this.reclaimExpired(now);
     const bodyBytes = body.byteLength;
     // Replacing a completed record removes its body from the budget first, which
