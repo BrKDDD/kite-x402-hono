@@ -106,6 +106,19 @@ test("two example servers can run on independently assigned loopback ports", asy
       "event: done\ndata: complete\nid: 2",
     ]);
 
+    for (const method of ["GET", "POST"]) {
+      const limited = await fetch(new URL("/rate-limited", urls[0]!), {
+        method,
+        signal: AbortSignal.timeout(1000),
+      });
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get("retry-after")).toBe("5");
+      expect(limited.headers.get("cache-control")).toBe("no-store");
+      expect(await limited.json()).toEqual({
+        error: "demonstration_rate_limit",
+      });
+    }
+
     const failure = await fetch(new URL("/fail", urls[0]!), {
       method: "POST",
       body: '{"message":"hello"}',
