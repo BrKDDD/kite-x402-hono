@@ -39,6 +39,11 @@ app.get("/echo", (c) =>
 app.post("/echo", async (c) =>
   c.json({ body: await c.req.text(), method: c.req.method }),
 );
+app.on(["GET", "POST"], "/rate-limited", (c) => {
+  c.header("Retry-After", "5");
+  c.header("Cache-Control", "no-store");
+  return c.json({ error: "demonstration_rate_limit" }, 429);
+});
 app.on(["GET", "POST"], "/fail", (c) =>
   c.json({ error: "demonstration_upstream_failure" }, 503),
 );
