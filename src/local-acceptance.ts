@@ -221,17 +221,29 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       method: "POST" as const,
       jsonBody: postBody,
     };
+    // Check each POST diagnostic separately so a duplicate request on the
+    // first call cannot hide a skipped request on the second call.
+    let beforePost = postRequests;
     const post = await checkPaymentChallenge(postPolicy);
+    const firstPostRequests = postRequests - beforePost;
     record("post_challenge_matches", post.ok && post.status === 402);
+    beforePost = postRequests;
     const postWrongAmount = await checkPaymentChallenge({
       ...postPolicy,
       expectedAmount: "1",
     });
+    const secondPostRequests = postRequests - beforePost;
     record(
       "post_wrong_amount_rejected",
       !postWrongAmount.ok && postWrongAmount.code === "amount_mismatch",
     );
-    record("post_request_preserved", postRequests === 2 && postPreserved);
+    record(
+      "post_request_preserved",
+      postRequests === 2 &&
+        firstPostRequests === 1 &&
+        secondPostRequests === 1 &&
+        postPreserved,
+    );
   } catch {
     // Never include raw exception messages or local configuration in evidence.
     record("acceptance_execution", false);
