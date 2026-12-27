@@ -71,6 +71,26 @@ export function createPaymentProtection(
       // once so admission, nonce reservation and settlement all observe the
       // same verification result even when it is accessor-backed.
       const result: typeof observed = { ...observed };
+      // Spread skips prototype getters and non-enumerable SDK fields. Only
+      // fill missing fields so an own getter is never evaluated twice.
+      for (const field of [
+        "isValid",
+        "payer",
+        "invalidReason",
+        "invalidMessage",
+        "extensions",
+        "extensionResponses",
+        "extra",
+      ] as const) {
+        if (!Object.hasOwn(result, field) && field in observed) {
+          Object.defineProperty(result, field, {
+            value: observed[field],
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+      }
       const scope = storage.getStore();
       if (result.isValid && guard && scope) {
         const authorization = readAuthorization(payload);
