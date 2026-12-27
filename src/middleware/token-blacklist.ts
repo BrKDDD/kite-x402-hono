@@ -27,6 +27,8 @@ export class TokenBlacklist {
     )
       throw new Error("Invalid revocation");
     const now = Date.now();
+    // 时间不可比较时不能回收仍有效的撤销记录，也不能安装新的过期索引。
+    if (!Number.isFinite(now)) throw new Error("Invalid blacklist clock");
     // A far-future deadline is not a longer revocation — it is a permanent
     // entry that can never be reclaimed, which lets an attacker occupy the
     // whole list and disable revocation of genuinely compromised tokens.
@@ -53,7 +55,9 @@ export class TokenBlacklist {
   public isRevoked(jti: string): boolean {
     const expiry = this.revokedJtis.get(jti);
     if (expiry === undefined) return false;
-    if (expiry <= Date.now()) {
+    const now = Date.now();
+    if (!Number.isFinite(now)) throw new Error("Invalid blacklist clock");
+    if (expiry <= now) {
       this.remove(jti);
       return false;
     }
