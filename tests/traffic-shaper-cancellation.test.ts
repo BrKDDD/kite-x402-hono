@@ -61,3 +61,31 @@ test("a waiting signal belongs to queue admission through the start of work", as
   expect(await second).toBe("ran");
   expect(shaper.stats).toMatchObject({ active: 0, queued: 0 });
 });
+
+test("a shared signal cancels queued work even when another listener stops propagation", async () => {
+  const shaper = new TrafficShaper({
+    maxConcurrency: 1,
+    maxQueueDepth: 1,
+    queueTimeoutMs: 0,
+  });
+  const gate = Promise.withResolvers<void>();
+  const running = shaper.schedule(() => gate.promise);
+  const controller = new AbortController();
+  controller.signal.addEventListener("abort", (event) =>
+    event.stopImmediatePropagation(),
+  );
+  const calls: string[] = [];
+  const queued = shaper
+    .schedule(async () => calls.push("cancelled"), 1, controller.signal)
+    .catch((error: unknown) => error);
+
+  const reason = new Error("cancelled");
+  controller.abort(reason);
+  const depth = shaper.stats.queued;
+  gate.resolve();
+  await running;
+  const result = await queued;
+  expect(calls).toEqual([]);
+  expect(depth).toBe(0);
+  expect(result).toBe(reason);
+});
