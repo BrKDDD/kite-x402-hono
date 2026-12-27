@@ -263,15 +263,17 @@ describe("RpcCircuitBreakerManager independent reference model", () => {
     const actions: RefAction[] = [
       { kind: "failure", url: urls[0]!, now: 1000 },
       { kind: "failure", url: urls[0]!, now: 900 }, // backdated: cannot shorten cooldown
-      { kind: "active", now: 1099 }, // exactly at cooldown from 1000: still open
-      { kind: "active", now: 1100 }, // strictly greater cooldown: recovered
+      { kind: "active", now: 1099 },
+      { kind: "active", now: 1100 }, // exactly at cooldown from 1000: still open
+      { kind: "active", now: 1101 }, // strictly greater cooldown: recovered
       { kind: "failure", url: urls[0]!, now: 2000 },
       { kind: "success", url: urls[0]! }, // success clears count, keeps lastFailureTime
       { kind: "failure", url: urls[0]!, now: 2010 }, // fresh window anchored at 2010
       { kind: "active", now: 2110 },
       { kind: "failure", url: urls[0]!, now: 2200 },
       { kind: "failure", url: urls[1]!, now: 2200 },
-      { kind: "active", now: 5000 }, // all circuits open
+      { kind: "failure", url: urls[1]!, now: 2200 },
+      { kind: "active", now: 2300 }, // both circuits open at the boundary
       { kind: "failure", url: "https://unknown.invalid", now: Number.NaN }, // unknown URL is a no-op before clock check
       { kind: "active", now: Number.NaN },
       { kind: "failure", url: urls[0]!, now: Number.NaN },
@@ -287,7 +289,9 @@ describe("RpcCircuitBreakerManager independent reference model", () => {
       { kind: "failure", url: urls[1]!, now: 1000 },
       { kind: "active", now: 1101 }, // a is healthy immediately; b's cooldown is not evaluated yet
       { kind: "failure", url: urls[0]!, now: 1200 },
-      { kind: "active", now: 1301 }, // a recovers at 1301, then b is scanned and recovered too
+      { kind: "active", now: 1301 }, // a recovers and stops the scan before b
+      { kind: "failure", url: urls[0]!, now: 1302 },
+      { kind: "active", now: 1302 }, // a is open, so the scan finally recovers b
     ];
     runBoth(urls, config, actions);
   });
