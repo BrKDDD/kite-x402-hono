@@ -3,6 +3,8 @@
  * Manages burst smoothing, prioritized execution, and concurrency control for x402 endpoints.
  */
 
+import { addAbortListener } from "node:events";
+
 export interface QueuedRequest<T = any> {
   timer?: ReturnType<typeof setTimeout>;
   id: string;
@@ -128,8 +130,9 @@ export class TrafficShaper {
           this.endWait(item);
           reject(signal.reason);
         };
-        item.detachAbort = () => signal.removeEventListener("abort", abort);
-        signal.addEventListener("abort", abort, { once: true });
+        // Other users of a shared signal can stop ordinary abort listeners.
+        const listener = addAbortListener(signal, abort);
+        item.detachAbort = () => listener[Symbol.dispose]();
         if (signal.aborted) abort();
       }
     });
