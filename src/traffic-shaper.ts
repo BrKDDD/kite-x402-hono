@@ -101,13 +101,7 @@ export class TrafficShaper {
         reject,
       };
 
-      // Insert sorted by priority descending
-      const insertIdx = this.queue.findIndex((q) => q.priority < prio);
-      if (insertIdx === -1) {
-        this.queue.push(item);
-      } else {
-        this.queue.splice(insertIdx, 0, item);
-      }
+      this.enqueue(item);
 
       if (this.config.queueTimeoutMs > 0) {
         item.deadline = performance.now() + this.config.queueTimeoutMs;
@@ -136,6 +130,28 @@ export class TrafficShaper {
         if (signal.aborted) abort();
       }
     });
+  }
+
+  private enqueue(item: PendingRequest): void {
+    const last = this.queue.at(-1);
+    if (!last || last.priority >= item.priority) {
+      this.queue.push(item);
+      return;
+    }
+    if (item.priority > this.queue[0]!.priority) {
+      this.queue.unshift(item);
+      return;
+    }
+
+    // Find the first strictly lower priority so ties stay in arrival order.
+    let lo = 1;
+    let hi = this.queue.length - 1;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (this.queue[mid]!.priority >= item.priority) lo = mid + 1;
+      else hi = mid;
+    }
+    this.queue.splice(lo, 0, item);
   }
 
   private endWait(item: PendingRequest): void {

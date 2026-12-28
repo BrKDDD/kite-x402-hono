@@ -35,6 +35,25 @@ describe("TrafficShaper", () => {
     expect(order[1]).toBe(1);
   });
 
+  it("keeps FIFO ties at the front, middle and tail of the priority queue", async () => {
+    const priorities = [0, -1.5, -1.5, undefined, 0, 10, 0.5, -2, 0.5, 20, 20];
+    const shaper = new TrafficShaper({
+      maxConcurrency: 1,
+      maxQueueDepth: priorities.length,
+      queueTimeoutMs: 0,
+    });
+    const gate = Promise.withResolvers<void>();
+    const running = shaper.schedule(() => gate.promise);
+    const order: number[] = [];
+    const queued = priorities.map((priority, index) =>
+      shaper.schedule(async () => order.push(index), priority),
+    );
+    gate.resolve();
+    await Promise.all([running, ...queued]);
+
+    expect(order).toEqual([9, 10, 3, 5, 6, 8, 0, 4, 1, 2, 7]);
+  });
+
   it("rejects when queue capacity is exceeded", async () => {
     const shaper = new TrafficShaper({ maxConcurrency: 1, maxQueueDepth: 1 });
     shaper.schedule(() => new Promise(() => {})); // occupies slot
