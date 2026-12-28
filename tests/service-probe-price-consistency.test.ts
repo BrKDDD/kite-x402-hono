@@ -114,3 +114,87 @@ for (const network of ["mainnet", "testnet"] as const) {
     }
   });
 }
+
+test("invalid discovery cannot turn healthy endpoints into price mismatches", async () => {
+  const report = await probeService(
+    {
+      origin: "https://gateway.example",
+      expectedNetwork: "testnet",
+      checkPriceConsistency: true,
+    },
+    async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/.well-known/x402") {
+        // Plausible atomic price but contradictory USD metadata.
+        return Response.json({
+          network: chain.network,
+          x402Version: 2,
+          scheme: "exact",
+          asset: { address: chain.asset, decimals: chain.decimals },
+          pricing: {
+            usd: "$0.001",
+            atomicAmount: "2000000000000000",
+            payTo: "0x0000000000000000000000000000000000000001",
+          },
+        });
+      }
+      return Response.json({
+        ok: true,
+        network: chain.network,
+        asset: chain.symbol,
+        price: "$0.001",
+      });
+    },
+  );
+  expect(report.ok).toBe(false);
+  expect(report.checks).toEqual([
+    { path: "/healthz", ok: true, code: "ok", status: 200 },
+    { path: "/readyz", ok: true, code: "ok", status: 200 },
+    {
+      path: "/.well-known/x402",
+      ok: false,
+      code: "invalid_response",
+      status: 200,
+    },
+  ]);
+});
+
+test("price comparison preserves readiness failures alongside a stale health quote", async () => {
+  const report = await probeService(
+    {
+      origin: "https://gateway.example",
+      expectedNetwork: "testnet",
+      checkPriceConsistency: true,
+    },
+    async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/readyz")
+        return Response.json(
+          { ok: false, error: "maintenance_mode", price: "unavailable" },
+          { status: 503 },
+        );
+      if (path === "/healthz")
+        return Response.json({
+          ok: true,
+          network: chain.network,
+          asset: chain.symbol,
+          price: "$0.003",
+        });
+      return Response.json({
+        network: chain.network,
+        x402Version: 2,
+        scheme: "exact",
+        asset: { address: chain.asset, decimals: chain.decimals },
+        pricing: {
+          atomicAmount: "2000000000000000",
+          payTo: "0x0000000000000000000000000000000000000001",
+        },
+      });
+    },
+  );
+  expect(report.checks).toEqual([
+    { path: "/healthz", ok: false, code: "invalid_response", status: 200 },
+    { path: "/readyz", ok: false, code: "maintenance_mode", status: 503 },
+    { path: "/.well-known/x402", ok: true, code: "ok", status: 200 },
+  ]);
+});
