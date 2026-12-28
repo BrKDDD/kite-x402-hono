@@ -24,6 +24,9 @@ export interface CachedAuthEntry {
  */
 export class PaymentAuthCache {
   private cache = new Map<string, CachedAuthEntry>();
+  // Fixed TTL and a nondecreasing clock make write order expiry order.
+  // A hit changes LRU order only, while a replacement renews both positions.
+  private readonly expiryOrder = new Set<string>();
   private readonly ttlMs: number;
   private readonly maxEntries: number;
   private lastObservedMs: number | undefined;
@@ -60,6 +63,11 @@ export class PaymentAuthCache {
     return this.lastObservedMs;
   }
 
+  private remove(key: string): void {
+    this.cache.delete(key);
+    this.expiryOrder.delete(key);
+  }
+
   /**
    * Looks up a cached authorization by payment key.
    *
@@ -76,7 +84,7 @@ export class PaymentAuthCache {
     if (!entry) return null;
 
     if (now >= entry.expiresAt) {
-      this.cache.delete(paymentKey);
+      this.remove(paymentKey);
       return null;
     }
     this.cache.delete(paymentKey);
@@ -107,18 +115,20 @@ export class PaymentAuthCache {
     const expiresAt = now + this.ttlMs;
     if (!Number.isSafeInteger(expiresAt))
       throw new Error("Invalid cache expiry");
-    this.cache.delete(paymentKey);
-    // 仅在容量压力下扫描过期项，不能让已过期的 LRU 尾部挤掉有效授权。
+    this.remove(paymentKey);
     if (this.cache.size >= this.maxEntries) {
-      for (const [key, entry] of this.cache)
-        if (entry.expiresAt <= now) this.cache.delete(key);
+      for (const key of this.expiryOrder) {
+        if (this.cache.get(key)!.expiresAt > now) break;
+        this.remove(key);
+      }
     }
     if (this.cache.size >= this.maxEntries) {
       const oldestKey = this.cache.keys().next().value;
       // 空字符串也是有效缓存键，只有 undefined 表示迭代器中没有可淘汰项。
-      if (oldestKey !== undefined) this.cache.delete(oldestKey);
+      if (oldestKey !== undefined) this.remove(oldestKey);
     }
 
+    this.expiryOrder.add(paymentKey);
     this.cache.set(paymentKey, {
       payerAddress,
       scheme,
