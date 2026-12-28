@@ -245,11 +245,13 @@ export async function checkPaymentChallenge(
 }
 
 export function formatPaymentChallenge(report: PaymentChallengeReport): string {
+  // Presence and display must use one status observation.
+  const status = report.status;
   return [
     report.ok
       ? "Payment challenge checks passed."
       : "Payment challenge checks failed.",
-    `Result: ${report.code}${report.status ? ` (HTTP ${report.status})` : ""}`,
+    `Result: ${report.code}${status ? ` (HTTP ${status})` : ""}`,
     ...report.alternatives.map((a) => `Alternative ${a.index}: ${a.code}`),
     "No payment was signed or sent. This does not prove wallet ownership or successful settlement.",
   ].join("\n");
