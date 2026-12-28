@@ -212,6 +212,10 @@ export class ReceiptStore {
    * Retrieves receipt by on-chain transaction hash.
    */
   public getByTxHash(txHash: string): StoredReceipt | undefined {
+    // A non-string lookup cannot name a stored transaction. Boxed strings and
+    // objects with toLowerCase() would otherwise resolve to a stored key, and
+    // null or a number throws a TypeError instead of reporting no match.
+    if (typeof txHash !== "string") return undefined;
     this.cleanup();
     const receipt = this.receipts.get(txHash.toLowerCase());
     return receipt ? { ...receipt } : undefined;
@@ -221,6 +225,8 @@ export class ReceiptStore {
    * Retrieves all receipts associated with a payer address.
    */
   public getByPayer(payerAddress: string): StoredReceipt[] {
+    // Same rule as getByTxHash: only a primitive string can match a payer index.
+    if (typeof payerAddress !== "string") return [];
     this.cleanup();
     const txHashes = this.payerIndex.get(payerAddress.toLowerCase());
     if (!txHashes) return [];
@@ -236,6 +242,9 @@ export class ReceiptStore {
    * Calculates total volume settled by a payer.
    */
   public getPayerVolume(payerAddress: string): bigint {
+    // Reject before a custom payer view runs, so a non-string cannot be totalled
+    // through an override that forwards it to the built-in lookup.
+    if (typeof payerAddress !== "string") return 0n;
     // A custom payer view can filter receipts. Keep using that view for its total.
     const getByPayer = this.getByPayer;
     if (getByPayer !== originalGetByPayer) {
