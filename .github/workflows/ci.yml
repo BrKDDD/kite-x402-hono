@@ -57,6 +57,7 @@ jobs:
           cd "$RUNNER_TEMP/package-smoke"
           npm init -y
           npm install "$PACKAGE"
+          node "$GITHUB_WORKSPACE/.github/scripts/check-packed-report.mjs" "$GITHUB_WORKSPACE/reports"
           installed_report="$GITHUB_WORKSPACE/reports/installed-acceptance-summary.json"
           status=0
           summary=$(bun node_modules/kite-x402-hono/dist/acceptance-report.js --json) || status=$?

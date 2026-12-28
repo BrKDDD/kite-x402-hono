@@ -100,6 +100,27 @@ test("clock advance opens a fresh window", async () => {
   expect(backend.keys()).toHaveLength(2);
 });
 
+test("advancing exactly one window boundary opens a fresh quota", async () => {
+  let now = 1_700_000_000_000;
+  const backend = memoryBackend();
+  const limiter = new EdgeRateThrottler(backend, 1, 60, () => now);
+
+  expect((await limiter.isAllowed("client")).allowed).toBe(true);
+  expect((await limiter.isAllowed("client")).allowed).toBe(false);
+  const firstWindowKeys = backend.keys();
+  expect(firstWindowKeys).toHaveLength(1);
+
+  // Advancing by exactly the window length must not be treated as still inside
+  // the previous window; the client earns a fresh quota under a new key.
+  now += 60_000;
+  expect(await limiter.isAllowed("client")).toEqual({
+    allowed: true,
+    remaining: 0,
+  });
+  expect(backend.keys()).toHaveLength(2);
+  expect(backend.counts().get(firstWindowKeys[0]!)).toBe(2);
+});
+
 test("quota clamping is isolated per client", async () => {
   let now = 1_700_000_000_000;
   const backend = memoryBackend();
@@ -183,5 +204,6 @@ test("malformed backend counter still rejects", async () => {
     60,
     () => 1_700_000_000_000,
   );
+
   await expect(limiter.isAllowed("client")).rejects.toThrow();
 });

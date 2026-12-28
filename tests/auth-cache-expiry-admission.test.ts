@@ -75,3 +75,43 @@ test("replacement renews timestamps and keeps the configured bound", () =>
     set(1149);
     expect(cache.get("")?.payerAddress).toBe("bob");
   }));
+
+test("a full live cache checks only the earliest deadline on admission", () =>
+  clock(() => {
+    const cache = new PaymentAuthCache(100, 64);
+    for (let i = 0; i < 64; i++) cache.set(String(i), "alice");
+
+    // Count deadline reads on this instance instead of timing a hot loop.
+    let reads = 0;
+    for (const entry of cache["cache"].values()) {
+      const deadline = entry.expiresAt;
+      Object.defineProperty(entry, "expiresAt", {
+        get() {
+          reads++;
+          return deadline;
+        },
+      });
+    }
+    cache.set("new", "bob");
+    expect(reads).toBeLessThanOrEqual(1);
+    expect(cache.get("0")).toBeNull();
+    expect(cache.size()).toBe(64);
+  }));
+
+test("renewal moves a key behind older deadlines even after LRU hits", () =>
+  clock((set) => {
+    const cache = new PaymentAuthCache(100, 3);
+    cache.set("", "first");
+    cache.set("old", "alice");
+    set(1050);
+    cache.set("live", "bob");
+    cache.set("", "renewed");
+    cache.get("old");
+
+    set(1100);
+    cache.set("new", "carol");
+    expect(cache.get("live")?.payerAddress).toBe("bob");
+    expect(cache.get("")?.payerAddress).toBe("renewed");
+    expect(cache.get("old")).toBeNull();
+    expect(cache.size()).toBe(3);
+  }));

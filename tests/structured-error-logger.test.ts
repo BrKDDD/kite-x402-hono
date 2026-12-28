@@ -93,3 +93,37 @@ test("blank request identifiers are replaced with a generated id", async () => {
   expect(response.headers.get("x-request-id")).toBe(body.requestId);
   expect(JSON.parse(logs[0]!).requestId).toBe(body.requestId);
 });
+
+test("request identifiers at the length boundary are preserved", async () => {
+  const { app, logs } = fixture();
+  const boundaryId = "a".repeat(128);
+  const response = await app.request("/fail", {
+    headers: { "x-request-id": boundaryId },
+  });
+  expect(response.status).toBe(500);
+  expect(response.headers.get("x-request-id")).toBe(boundaryId);
+  expect(await response.json()).toEqual({
+    error: "internal_error",
+    requestId: boundaryId,
+  });
+  expect(JSON.parse(logs[0]!).requestId).toBe(boundaryId);
+});
+
+test("malformed request identifiers do not leak into logs or responses", async () => {
+  const { app, logs } = fixture(true);
+  // Fetch rejects newlines before Hono runs. An internal space reaches the
+  // handler but is not allowed in a request identifier.
+  const malformedId = "private request-id";
+  const response = await app.request("/fail", {
+    headers: { "x-request-id": malformedId },
+  });
+  const body = await response.json();
+  expect(response.status).toBe(500);
+  expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(response.headers.get("x-request-id")).toBe(body.requestId);
+  expect(JSON.stringify(body)).not.toContain(malformedId);
+  expect(JSON.stringify(body)).not.toContain("secret");
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).not.toContain(malformedId);
+  expect(JSON.parse(logs[0]!).requestId).toBe(body.requestId);
+});

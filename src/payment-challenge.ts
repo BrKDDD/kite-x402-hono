@@ -134,6 +134,7 @@ export async function checkPaymentChallenge(
   const timer = setTimeout(() => stop("timeout"), timeoutMs);
   signal?.addEventListener("abort", onAbort, { once: true });
   let response: Response | undefined;
+  let responseStatus: number | undefined;
   const alternatives: PaymentChallengeReport["alternatives"] = [];
   const report = (
     code: PaymentChallengeCode,
@@ -142,7 +143,7 @@ export async function checkPaymentChallenge(
     ok: code === "ok",
     scope: "unpaid-challenge-only",
     code,
-    ...(response ? { status: response.status } : {}),
+    ...(responseStatus !== undefined ? { status: responseStatus } : {}),
     alternatives,
     ...(matchedIndex === undefined ? {} : { matchedIndex }),
   });
@@ -178,9 +179,12 @@ export async function checkPaymentChallenge(
     response = await Promise.race([pending, interrupted]);
     if (stopped) return report(stopped);
     if (!response) return report("unreachable");
-    if (response.status >= 300 && response.status < 400)
-      return report("redirect");
-    if (response.status !== 402) return report("not_payment_required");
+    // Classify and report the same single status observation, even for a
+    // custom fetch response whose status accessor is stateful or throws.
+    const status = response.status;
+    responseStatus = status;
+    if (status >= 300 && status < 400) return report("redirect");
+    if (status !== 402) return report("not_payment_required");
     const header = response.headers.get("payment-required");
     if (!header) return report("missing_header");
     // Bound decoded input and reject permissive Buffer base64 decoding aliases.
@@ -241,11 +245,13 @@ export async function checkPaymentChallenge(
 }
 
 export function formatPaymentChallenge(report: PaymentChallengeReport): string {
+  // Presence and display must use one status observation.
+  const status = report.status;
   return [
     report.ok
       ? "Payment challenge checks passed."
       : "Payment challenge checks failed.",
-    `Result: ${report.code}${report.status ? ` (HTTP ${report.status})` : ""}`,
+    `Result: ${report.code}${status ? ` (HTTP ${status})` : ""}`,
     ...report.alternatives.map((a) => `Alternative ${a.index}: ${a.code}`),
     "No payment was signed or sent. This does not prove wallet ownership or successful settlement.",
   ].join("\n");
