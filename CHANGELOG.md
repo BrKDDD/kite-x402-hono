@@ -2,6 +2,8 @@
 
 ## 0.9.0
 
+- Verify piped diagnostic and delivery reports against the installed package, including invalid UTF-8 and unexpected settlement activity.
+- Reject credentials in simulated unpaid GET checks and read challenge status once. Speed up full authorization cache writes and priority queue insertion.
 - Read verification fields once before nonce reservation, including class getters and non-enumerable fields returned by custom facilitators.
 - Check that successful delivery retries disable caching and that service probes issue one GET per path. Reject non-array RPC endpoint lists and invalid cached response bodies.
 - Add optional `--check-price-consistency` to service probes, accept one archived input from stdin and verify recorded delivery statuses and payment isolation.
