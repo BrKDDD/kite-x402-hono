@@ -78,10 +78,21 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
     });
     const postBody = '{"prompt":"本地 POST 验收","stream":false}';
     const postBytes = Buffer.from(postBody, "utf8");
+    // Unpaid GET diagnostics must not carry credentials or a payment header,
+    // matching the fidelity rule already applied to the POST diagnostics.
+    const credentialHeaders = [
+      "authorization",
+      "cookie",
+      "payment-signature",
+      "x-payment",
+    ];
+    const credentialsAbsent = (headers: Headers) =>
+      credentialHeaders.every((name) => !headers.has(name));
     const diagnosticPaths = ["/healthz", "/readyz", "/.well-known/x402"];
     const validDiagnosticGets = new Map<string, boolean>();
     let echoRequests = 0;
     let echoQueryAbsent = false;
+    let echoCredentialsAbsent = false;
     let postRequests = 0;
     let postPreserved = true;
     server = Bun.serve({
@@ -96,12 +107,15 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
           // Each path must receive exactly one query-free GET per probe run.
           validDiagnosticGets.set(
             url.pathname,
-            !validDiagnosticGets.has(url.pathname) && url.search === "",
+            !validDiagnosticGets.has(url.pathname) &&
+              url.search === "" &&
+              credentialsAbsent(request.headers),
           );
         }
         if (url.pathname === "/v1/echo") {
           echoRequests++;
           echoQueryAbsent = url.search === "";
+          echoCredentialsAbsent = credentialsAbsent(request.headers);
           if (request.method !== "GET")
             return new Response(null, { status: 405 });
         }
@@ -187,6 +201,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       "unpaid_challenge_matches",
       echoRequests === before + 1 &&
         echoQueryAbsent &&
+        echoCredentialsAbsent &&
         challenge.ok &&
         challenge.status === 402,
     );
@@ -199,6 +214,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       "wrong_amount_rejected",
       echoRequests === before + 1 &&
         echoQueryAbsent &&
+        echoCredentialsAbsent &&
         !wrongAmount.ok &&
         wrongAmount.code === "amount_mismatch",
     );
@@ -211,6 +227,7 @@ export async function runLocalAcceptance(): Promise<LocalAcceptanceReport> {
       "wrong_recipient_rejected",
       echoRequests === before + 1 &&
         echoQueryAbsent &&
+        echoCredentialsAbsent &&
         !wrongRecipient.ok &&
         wrongRecipient.code === "recipient_mismatch",
     );
