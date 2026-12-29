@@ -268,10 +268,10 @@ export function formatServiceProbe(report: ServiceProbeReport): string {
   return [
     report.ok ? "Service diagnostics passed." : "Service diagnostics failed.",
     `Expected Kite network: ${report.expectedNetwork}`,
-    ...report.checks.map(
-      (c) =>
-        `${c.ok ? "PASS" : "FAIL"} ${c.path}: ${c.code}${c.status ? ` (HTTP ${c.status})` : ""}`,
-    ),
+    ...report.checks.map((c) => {
+      const { ok, path, code, status } = c;
+      return `${ok ? "PASS" : "FAIL"} ${path}: ${code}${status ? ` (HTTP ${status})` : ""}`;
+    }),
     "These endpoint reports do not prove upstream readiness, wallet ownership or successful payment settlement.",
   ].join("\n");
 }
