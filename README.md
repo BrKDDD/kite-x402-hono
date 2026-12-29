@@ -777,6 +777,8 @@ The command prints a concise human-readable summary by default. Add `--json`
 for machine-readable baseline and current results, suite outcomes and per-check
 changes. Exit 0 means the comparison completed. Inspect the current result to
 determine whether the latest run passed. Invalid or unreadable inputs exit 1.
+Add `--fail-on-removed` to exit 2 if any baseline check disappears from its
+suite, even when both runs pass. The command still prints the comparison.
 Human-readable changed check names escape line separators and other C0/C1
 control characters. Literal backslashes are doubled so a name containing
 `\n` displays as `\\n`, distinct from a line feed shown as `\n`.

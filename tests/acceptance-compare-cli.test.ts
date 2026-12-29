@@ -370,12 +370,63 @@ test("CI mode distinguishes regressions from recovery, existing failures and inp
   }
 });
 
+test("CI can block removed checks even when both summaries pass", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kite-compare-removed-"));
+  try {
+    const check = {
+      suite: "retries",
+      name: "cached_success",
+      ok: true,
+      reason: "passed",
+    };
+    const passing = {
+      schemaVersion: 2,
+      scope: "local-simulation-only",
+      ok: true,
+      suites: { diagnostics: true, delivery: true },
+    };
+    for (const [file, checks] of Object.entries({
+      before: [check],
+      empty: [],
+      moved: [{ ...check, suite: "delivery" }],
+      duplicate: [check, check],
+    })) {
+      writeFileSync(
+        join(directory, file),
+        JSON.stringify({ ...passing, checks }),
+      );
+    }
+    const flag = "--fail-on-removed";
+    const defaults = runCompare(directory, "before", "empty", "--json");
+    expect(defaults.code).toBe(0);
+    const existing = ["--fail-on-regression", "--require-current-pass"];
+    expect(
+      runCompare(directory, "before", "empty", "--json", ...existing),
+    ).toEqual(defaults);
+    expect(
+      runCompare(directory, "before", "empty", "--json", ...existing, flag),
+    ).toEqual({ ...defaults, code: 2 });
+    const moved = runCompare(directory, flag, "before", "moved");
+    expect(moved.code).toBe(2);
+    expect(moved.stdout).toContain("retries / cached_success: removed");
+    expect(moved.stdout).toContain("delivery / cached_success: added");
+    expect(runCompare(directory, "empty", "before", flag).code).toBe(0);
+    expect(runCompare(directory, "before", "before", flag).code).toBe(0);
+    const invalid = runCompare(directory, "before", "duplicate", flag);
+    expect(invalid.code).toBe(1);
+    expect(invalid.stdout).toBe("");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("compare help succeeds and an incomplete invocation fails", () => {
   const help = runCompare(tmpdir(), "--help");
   expect(help.code).toBe(0);
   expect(help.stdout).toContain("BASELINE_SUMMARY_JSON CURRENT_SUMMARY_JSON");
   expect(help.stdout).toContain("--json");
   expect(help.stdout).toContain("--require-current-pass");
+  expect(help.stdout).toContain("--fail-on-removed");
   expect(help.stdout).toContain("-h");
   expect(help.stderr).toBe("");
   expect(runCompare(tmpdir(), "baseline.json").code).toBe(1);
