@@ -9,6 +9,14 @@
 import { expect, test } from "bun:test";
 import { harness } from "./helpers.js";
 
+// Shared drain contract: every drained route must return 503 with the same
+// backoff headers so clients behave consistently across probes and paid routes.
+function assertDrainResponse(res: Response): void {
+  expect(res.status).toBe(503);
+  expect(res.headers.get("retry-after")).toBe("60");
+  expect(res.headers.get("cache-control")).toBe("no-store");
+}
+
 // Liveness must stay green during maintenance; otherwise orchestrators would
 // restart the process and defeat the drain.
 test("maintenance mode keeps healthz 200 alive", async () => {
@@ -28,9 +36,7 @@ test("maintenance mode gives readiness probes the same 60 second retry delay as 
     env: { MAINTENANCE_MODE: "true" },
   });
   const res = await app.request("/readyz");
-  expect(res.status).toBe(503);
-  expect(res.headers.get("retry-after")).toBe("60");
-  expect(res.headers.get("cache-control")).toBe("no-store");
+  assertDrainResponse(res);
   const body = (await res.json()) as { ok: boolean; error: string };
   expect(body).toEqual({ ok: false, error: "maintenance_mode" });
 });
@@ -46,9 +52,7 @@ test("maintenance mode drains /v1/* endpoints with 503 and Retry-After", async (
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ message: "hello" }),
   });
-  expect(res.status).toBe(503);
-  expect(res.headers.get("retry-after")).toBe("60");
-  expect(res.headers.get("cache-control")).toBe("no-store");
+  assertDrainResponse(res);
   const body = (await res.json()) as { error: string; message: string };
   expect(body.error).toBe("maintenance_mode");
   expect(body.message).toBe("Service is currently undergoing maintenance");
