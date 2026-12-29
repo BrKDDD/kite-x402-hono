@@ -51,6 +51,9 @@ export class SlidingWindowLimiter {
   }
 
   public check(key: string): RateLimitResult {
+    // Map compares non-primitive keys by identity, so each new object would
+    // receive a fresh quota. Empty strings remain valid client keys.
+    if (typeof key !== "string") throw new Error("Invalid rate limiter key");
     const now = Date.now();
     const cutoff = now - this.windowSizeMs;
     this.reclaimExpired(cutoff);
