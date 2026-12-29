@@ -264,25 +264,27 @@ export function summarizeAcceptance(
 }
 
 export function formatAcceptanceEvidence(report: AcceptanceEvidence): string {
+  // Verdict, suite and check lines must use one observation of each field.
+  const { ok, suites, checks } = report;
   return [
     "# Local simulated acceptance",
     "",
-    `Result: ${report.ok ? "PASS" : "FAIL"}`,
+    `Result: ${ok ? "PASS" : "FAIL"}`,
     "",
     "Simulation only. No real cryptographic verification or on-chain transaction evidence.",
     "Nonce retry checks require the explicit in-memory guard; restart/distributed guarantees are not tested.",
     "",
-    `Diagnostics suite: ${report.suites.diagnostics ? "PASS" : "FAIL"}`,
-    `Delivery suite: ${report.suites.delivery ? "PASS" : "FAIL"}`,
+    `Diagnostics suite: ${suites.diagnostics ? "PASS" : "FAIL"}`,
+    `Delivery suite: ${suites.delivery ? "PASS" : "FAIL"}`,
     "",
     "| Suite | Check | Result | Reason |",
     "| --- | --- | --- | --- |",
-    ...report.checks.map(
+    ...checks.map(
       (c) =>
         `| ${c.suite} | ${c.name} | ${c.ok ? "PASS" : "FAIL"} | ${c.reason} |`,
     ),
     "",
-    ...(!report.ok
+    ...(!ok
       ? [
           "Troubleshooting: rerun the failed suite with acceptance:local or acceptance:delivery.",
           "missing/duplicate/invalid_result: rebuild from a clean checkout and check runner/report compatibility.",
