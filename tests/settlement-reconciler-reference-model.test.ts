@@ -145,7 +145,8 @@ function refQuery(
   state: RefState,
   filter: SettlementQuery,
 ): RefStored[] | undefined {
-  if (filter === null || typeof filter !== "object") return undefined;
+  if (filter === null || typeof filter !== "object" || Array.isArray(filter))
+    return undefined;
   const payer: unknown = filter.payer;
   const matchEmptyPayer: unknown = filter.matchEmptyPayer;
   const success: unknown = filter.success;
@@ -489,6 +490,30 @@ describe("settlement reconciler independent reference model", () => {
     if (next.ok) state = next.state;
     reconciler.record(accepted);
     compareState(reconciler, state);
+  });
+
+  test("array filters are rejected before any payer field is read", () => {
+    const reconciler = new SettlementReconciler();
+    const receipt = makeReceipt();
+    reconciler.record(receipt);
+    const state = refRecord(
+      { ordered: [], boundNetwork: undefined },
+      10,
+      undefined,
+      receipt,
+    );
+    if (!state.ok) throw new Error(state.error);
+    let reads = 0;
+    const filter = Object.defineProperty([], "payer", {
+      get() {
+        reads++;
+        return receipt.payer;
+      },
+    }) as SettlementQuery;
+    expect(refQuery(state.state, filter)).toBeUndefined();
+    expect(() => reconciler.query(filter)).toThrow("Invalid settlement query");
+    expect(reads).toBe(0);
+    compareState(reconciler, state.state);
   });
 
   test("snapshots stateful receipt and query fields once", () => {
