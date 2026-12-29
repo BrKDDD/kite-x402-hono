@@ -303,6 +303,9 @@ export class IdempotencyCache {
       }
     });
 
+    // Copy before dropping a live replay: a transferred buffer throws here.
+    // Buffer.slice() would alias caller-owned bytes.
+    const storedBody = new Uint8Array(body);
     if (previous) this.drop(key);
     const expiresAt = now + ttlMs;
     this.records.set(key, {
@@ -311,8 +314,7 @@ export class IdempotencyCache {
       response: {
         statusCode,
         headers: headerEntries,
-        // Buffer 也是 Uint8Array，但其 slice 仅创建视图；显式复制实际可见字节。
-        body: new Uint8Array(body),
+        body: storedBody,
         cachedAt: now,
         expiresAt,
       },
