@@ -115,12 +115,24 @@ To block a release whenever the current summary fails, use the following command
 npm run acceptance:compare -- baseline.json current.json --require-current-pass
 ```
 
+Use `--fail-on-removed` to catch a missing check even when both runs pass.
+Renaming a check or moving it to another suite counts as a removal and an addition.
+Adding checks alone does not trigger this rule. Combine the flags as needed.
+
+若要防止新版遗漏检查，可加上 `--fail-on-removed`。检查改名或移到其他套件会同时显示为移除和新增。
+单纯新增检查不会触发这条规则。以下命令要求当前验收通过并保留基准中的所有检查。
+
+```sh
+npm run acceptance:compare -- baseline.json current.json --require-current-pass --fail-on-removed
+```
+
 | Exit / 退出码 | Meaning / 含义                                                                                                                                                 |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0             | Comparison completed without triggering the selected rule. 比较完成，未触发所选规则。                                                                          |
 | 1             | Check arguments, paths and input format. 检查参数、路径及摘要格式。                                                                                            |
 | 2             | With `--fail-on-regression`, the overall result, a suite or a matched check went from PASS to FAIL. 启用该选项后，总体、任一套件或同组同名检查从通过变为失败。 |
 | 2             | With `--require-current-pass`, `current.ok` is false. 启用此选项时，当前报告总结果为失败。                                                                     |
+| 2             | With `--fail-on-removed`, a baseline check is absent from its original suite. 启用此选项时，基准中的检查从原套件消失。                                         |
 
 By default a regression exits 0. Read `current.ok` in `comparison.json` for the current verdict. If `unpaid_challenge_matches` fails twice, even the regression rule can exit 0. Look for `reason_changed` if the cause changed or `recovered` if the check now passes.
 

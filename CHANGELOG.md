@@ -2,6 +2,9 @@
 
 ## 0.9.0
 
+- Add `--fail-on-removed` to acceptance comparisons so CI can catch missing checks even when the remaining checks pass.
+- Read service probe statuses once, reuse active sliding windows and reject invalid client identifiers in rate limiters and tiered fees.
+- Reject array filters in settlement queries to avoid returning unrelated receipts.
 - Verify piped diagnostic and delivery reports against the installed package, including invalid UTF-8 and unexpected settlement activity.
 - Reject credentials in simulated unpaid GET checks and read challenge status once. Speed up full authorization cache writes and priority queue insertion.
 - Read verification fields once before nonce reservation, including class getters and non-enumerable fields returned by custom facilitators.

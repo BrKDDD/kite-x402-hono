@@ -192,9 +192,8 @@ export class SettlementReconciler {
   }
 
   query(filter: SettlementQuery = {}): StoredSettlementReceipt[] {
-    // 显式 undefined 会落到默认参数 {}；null 读取字段时抛 TypeError，
-    // 原始值则读不到过滤字段而静默返回全部回执，因此一律拒绝非对象过滤条件。
-    if (filter === null || typeof filter !== "object")
+    // 数组中的过滤条件不会作为字段读取，可能静默返回全部回执。
+    if (filter === null || typeof filter !== "object" || Array.isArray(filter))
       throw new Error("Invalid settlement query");
     // Snapshot each filter field once so validation and execution observe the
     // same caller-supplied value even when it is backed by a stateful getter.

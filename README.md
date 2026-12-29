@@ -544,7 +544,7 @@ silently returning every retained receipt.
 `Error("Invalid settlement receipt")` instead of a `TypeError`, and a provided
 `errorReason` that is not a primitive string with
 `Error("Invalid settlement error reason")`, reading that field once. `query()`
-rejects a `null` or non-object filter with `Error("Invalid settlement query")`,
+rejects arrays, `null` and non-object filters with `Error("Invalid settlement query")`,
 and a provided `success` filter that is not a boolean (such as `"true"`, `1`,
 `null` or a boxed `Boolean`) with `Error("Invalid query success filter")`
 instead of silently returning no receipts.
@@ -777,6 +777,8 @@ The command prints a concise human-readable summary by default. Add `--json`
 for machine-readable baseline and current results, suite outcomes and per-check
 changes. Exit 0 means the comparison completed. Inspect the current result to
 determine whether the latest run passed. Invalid or unreadable inputs exit 1.
+Add `--fail-on-removed` to exit 2 if any baseline check disappears from its
+suite, even when both runs pass. The command still prints the comparison.
 Human-readable changed check names escape line separators and other C0/C1
 control characters. Literal backslashes are doubled so a name containing
 `\n` displays as `\\n`, distinct from a line feed shown as `\n`.

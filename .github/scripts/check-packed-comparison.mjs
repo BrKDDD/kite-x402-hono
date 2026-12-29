@@ -23,7 +23,11 @@ function compare(before, after, expectedCode, flags = [regressionFlag], input) {
   return JSON.parse(result.stdout);
 }
 
-const comparison = compare(baseline, installed, 0);
+const removalFlag = "--fail-on-removed";
+const comparison = compare(baseline, installed, 0, [
+  regressionFlag,
+  removalFlag,
+]);
 assert.equal(comparison.baseline.ok, true);
 assert.equal(comparison.current.ok, true);
 assert.equal(comparison.checks.length, 21);
@@ -35,6 +39,24 @@ const challenge = sample.checks.find(
     check.suite === "diagnostics" && check.name === "unpaid_challenge_matches",
 );
 assert.ok(challenge, "Missing unpaid challenge check in installed summary");
+// Simulate a dropped payment challenge while every remaining check is green.
+const partial = JSON.stringify({
+  ...sample,
+  checks: sample.checks.filter((check) => check !== challenge),
+});
+const dropped = compare(installed, "-", 2, [removalFlag], partial);
+assert.equal(dropped.current.ok, true);
+assert.deepEqual(
+  dropped.checks
+    .filter((check) => check.change === "removed")
+    .map((check) => [check.suite, check.name]),
+  [[challenge.suite, challenge.name]],
+);
+assert.deepEqual(
+  compare(installed, "-", 0, [regressionFlag, currentFlag], partial),
+  dropped,
+);
+compare("-", installed, 0, [removalFlag], partial);
 sample.ok = false;
 sample.suites.diagnostics = false;
 challenge.ok = false;
@@ -79,7 +101,7 @@ try {
     assert.equal(changed[0].change, change);
   }
   console.log(
-    "Packed CLI verified 21 unchanged checks, regression, persistent failure and recovery under CI rules.",
+    "Packed CLI verified 21 unchanged checks, removal, regression, persistent failure and recovery under CI rules.",
   );
 } finally {
   rmSync(directory, { recursive: true, force: true });

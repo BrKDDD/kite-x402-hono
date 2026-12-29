@@ -51,6 +51,9 @@ export class SlidingWindowLimiter {
   }
 
   public check(key: string): RateLimitResult {
+    // Map compares non-primitive keys by identity, so each new object would
+    // receive a fresh quota. Empty strings remain valid client keys.
+    if (typeof key !== "string") throw new Error("Invalid rate limiter key");
     const now = Date.now();
     const cutoff = now - this.windowSizeMs;
     this.reclaimExpired(cutoff);
@@ -62,7 +65,14 @@ export class SlidingWindowLimiter {
         resetSeconds: Math.ceil(this.windowSizeMs / 1000),
       };
 
-    let timestamps = (this.windows.get(key) ?? []).filter((t) => t > cutoff);
+    // Only a prefix can expire. Reuse the window when its oldest debit is live.
+    const timestamps = this.windows.get(key) ?? [];
+    let expired = 0;
+    for (const timestamp of timestamps) {
+      if (timestamp > cutoff) break;
+      expired++;
+    }
+    if (expired) timestamps.splice(0, expired);
 
     if (timestamps.length >= this.maxRequests) {
       // Array is ascending, so [0] is the request closest to leaving the window.
@@ -83,9 +93,10 @@ export class SlidingWindowLimiter {
       now,
       timestamps[timestamps.length - 1] ?? now,
     );
-    insertSorted(timestamps, effectiveNow);
+    // The clamp guarantees this timestamp belongs at the end, even on rollback.
+    timestamps.push(effectiveNow);
     this.windows.set(key, timestamps);
-    this.setExpiry(key, timestamps[timestamps.length - 1]!);
+    this.setExpiry(key, effectiveNow);
 
     return {
       allowed: true,
@@ -167,16 +178,4 @@ export class SlidingWindowLimiter {
     this.expiries[i] = item;
     this.expiryIndex.set(item.key, i);
   }
-}
-
-/** Insert while keeping the array ascending (duplicates allowed). */
-function insertSorted(timestamps: number[], value: number): void {
-  let low = 0;
-  let high = timestamps.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (timestamps[middle]! <= value) low = middle + 1;
-    else high = middle;
-  }
-  timestamps.splice(low, 0, value);
 }

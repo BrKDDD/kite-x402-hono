@@ -75,6 +75,9 @@ export class AdaptiveRateLimiter {
       throw new Error("Invalid token count");
     if (!Number.isFinite(nowMs))
       throw new Error("Invalid rate limiter timestamp");
+    // Map compares non-primitive keys by identity, so each new object would
+    // receive a fresh quota. Empty strings remain valid client keys.
+    if (typeof key !== "string") throw new Error("Invalid rate limiter key");
     this.maybeCleanup(nowMs);
 
     let bucket = this.buckets.get(key);
@@ -275,6 +278,9 @@ export class TokenBucketRateLimiter {
   public consume(key: string, now: number = Date.now()): RateLimitDecision {
     if (!Number.isFinite(now))
       throw new Error("Invalid rate limiter timestamp");
+    // Map compares non-primitive keys by identity, so each new object would
+    // receive a fresh quota. Empty strings remain valid client keys.
+    if (typeof key !== "string") throw new Error("Invalid rate limiter key");
     this.cleanup(now);
     let state = this.buckets.get(key);
     if (!state) {
