@@ -544,7 +544,7 @@ silently returning every retained receipt.
 `Error("Invalid settlement receipt")` instead of a `TypeError`, and a provided
 `errorReason` that is not a primitive string with
 `Error("Invalid settlement error reason")`, reading that field once. `query()`
-rejects a `null` or non-object filter with `Error("Invalid settlement query")`,
+rejects arrays, `null` and non-object filters with `Error("Invalid settlement query")`,
 and a provided `success` filter that is not a boolean (such as `"true"`, `1`,
 `null` or a boxed `Boolean`) with `Error("Invalid query success filter")`
 instead of silently returning no receipts.

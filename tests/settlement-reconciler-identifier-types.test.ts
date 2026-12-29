@@ -319,6 +319,8 @@ describe("SettlementReconciler.record errorReason types", () => {
 
 describe("SettlementReconciler.query filter shape", () => {
   const invalidFilters: [string, unknown][] = [
+    ["an empty array", []],
+    ["an array of payer filters", [{ payer: "0xAAAA" }]],
     ["null", null],
     ["a number", 1],
     ["a string", "payer"],
