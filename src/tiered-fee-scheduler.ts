@@ -39,6 +39,29 @@ export const DEFAULT_FEE_TIERS: FeeTier[] = [
   { name: "VIP", minCumulativeVolumeAtomic: 1_000_000_000n, discountBps: 2500 }, // $1000 -> 25% off
 ];
 
+function clientKey(clientAddress: unknown): string | null {
+  // Only a primitive, unpadded string can name a client. Boxed strings and
+  // objects with toLowerCase() would otherwise credit or read another client's
+  // volume, and a number throws a TypeError instead of a stable rejection.
+  // Leading or trailing whitespace is kept by toLowerCase(), so a padded
+  // address is stored as a different client and its discount is lost.
+  if (typeof clientAddress !== "string") return null;
+  if (clientAddress.length === 0 || clientAddress.trim() !== clientAddress)
+    return null;
+  return clientAddress.toLowerCase();
+}
+
+function requireClientKey(clientAddress: unknown): string {
+  if (!clientAddress) throw new Error("Missing client");
+  const key = clientKey(clientAddress);
+  if (key === null) {
+    if (typeof clientAddress !== "string")
+      throw new Error("Client address must be a string");
+    throw new Error("Invalid client address");
+  }
+  return key;
+}
+
 export class TieredFeeScheduler {
   private tiers: FeeTier[];
   private epochTtlMs: number;
@@ -88,8 +111,7 @@ export class TieredFeeScheduler {
     clientAddress: string,
     settledAmountAtomic: bigint,
   ): ClientVolumeRecord {
-    if (!clientAddress) throw new Error("Missing client");
-    const key = clientAddress.toLowerCase();
+    const key = requireClientKey(clientAddress);
     // JavaScript 调用方也必须满足 bigint 契约，避免把可转换值写入累计账目。
     if (typeof settledAmountAtomic !== "bigint")
       throw new Error("Settled amount must be a bigint");
@@ -130,8 +152,7 @@ export class TieredFeeScheduler {
     clientAddress: string,
     baseAmountAtomic: bigint,
   ): TierEvaluation {
-    if (!clientAddress) throw new Error("Missing client");
-    const key = clientAddress.toLowerCase();
+    const key = requireClientKey(clientAddress);
     const activeVolume =
       this.getActiveRecord(key)?.cumulativeVolumeAtomic ?? 0n;
 
@@ -172,7 +193,9 @@ export class TieredFeeScheduler {
   public getClientRecord(
     clientAddress: string,
   ): ClientVolumeRecord | undefined {
-    const record = this.getActiveRecord(clientAddress.toLowerCase());
+    const key = clientKey(clientAddress);
+    if (key === null) return undefined;
+    const record = this.getActiveRecord(key);
     return record ? { ...record } : undefined;
   }
 
