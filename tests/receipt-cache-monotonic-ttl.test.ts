@@ -1,3 +1,13 @@
+/**
+ * Behavioral tests for {@link ReceiptMemoryCache} TTL handling under a
+ * monotonic clock.
+ *
+ * The cache must expire entries based on elapsed monotonic time, so a
+ * wall-clock step (NTP adjustment, VM migration, manual `Date.now` override)
+ * can neither revive an already-expired receipt nor extend a live one. These
+ * tests also cover the fail-closed contract: an invalid clock or invalid
+ * constructor limits throw rather than silently serving stale receipts.
+ */
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -5,6 +15,7 @@ import {
   type CachedReceipt,
 } from "../src/services/receiptMemoryCache.js";
 
+/** Build a minimal cached receipt, overriding only the fields a test cares about. */
 function receipt(overrides: Partial<CachedReceipt> = {}): CachedReceipt {
   return {
     receiptId: "r",
@@ -15,6 +26,13 @@ function receipt(overrides: Partial<CachedReceipt> = {}): CachedReceipt {
   };
 }
 
+/**
+ * Controllable clock for deterministic TTL tests.
+ *
+ * `clock` is passed to the cache as its time source; `at` jumps to an exact
+ * value and `advance` steps forward, letting tests simulate both normal
+ * progression and backward jumps.
+ */
 function fakeClock(start = 0) {
   let now = start;
   return {
