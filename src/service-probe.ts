@@ -166,6 +166,7 @@ export async function probeService(
         expire();
       }, timeoutMs);
       let response: Response | undefined;
+      let status: number | undefined;
       let code: ServiceProbeCode;
       let priceAtomic: bigint | undefined;
       try {
@@ -189,11 +190,10 @@ export async function probeService(
           return result;
         });
         response = await Promise.race([pending, deadline]);
-        if (response.status >= 300 && response.status < 400) code = "redirect";
-        else if (
-          response.status !== 200 &&
-          !(path === "/readyz" && response.status === 503)
-        )
+        // Keep classification and reporting consistent across async body reads.
+        status = response.status;
+        if (status >= 300 && status < 400) code = "redirect";
+        else if (status !== 200 && !(path === "/readyz" && status === 503))
           code = "http_error";
         else {
           const bytes = await readLimited(
@@ -204,7 +204,7 @@ export async function probeService(
           const body: unknown = JSON.parse(
             new TextDecoder("utf-8", { fatal: true }).decode(bytes),
           );
-          code = validate(path, body, chain, response.status);
+          code = validate(path, body, chain, status);
           if (checkPriceConsistency && code === "ok" && object(body)) {
             if (path === "/.well-known/x402") {
               const pricing = body.pricing as { atomicAmount: string };
@@ -218,7 +218,7 @@ export async function probeService(
       } catch {
         code = controller.signal.aborted
           ? "timeout"
-          : response?.status === 503
+          : status === 503
             ? "http_error"
             : response
               ? "invalid_response"
@@ -237,7 +237,7 @@ export async function probeService(
         path,
         ok: code === "ok",
         code,
-        ...(response ? { status: response.status } : {}),
+        ...(status === undefined ? {} : { status }),
       };
       return { result, priceAtomic: result.ok ? priceAtomic : undefined };
     }),
