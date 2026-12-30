@@ -172,3 +172,19 @@ test("pending edge reservations release invalid counters without losing later qu
     "ratelimit:60:1:client",
   ]);
 });
+
+test("pending edge window rejects re-entry after rollback even when backend resolves ok", async () => {
+  let now = 60_000;
+  const source = atomicBackend([1]);
+  const limiter = new EdgeRateThrottler(source.backend, 1, 60, () => now, 1);
+  const first = limiter.isAllowed("client");
+  now = 0;
+  const blocked = limiter.isAllowed("client");
+  source.finish(1);
+  expect(await first).toEqual({ allowed: true, remaining: 0 });
+  expect(await blocked).toEqual({ allowed: false, remaining: 0 });
+  expect(source.calls.map((call) => call.key)).toEqual([
+    "ratelimit:60:1:client",
+    "ratelimit:60:1:client",
+  ]);
+});
