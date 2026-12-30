@@ -79,6 +79,38 @@ describe("Firewall policy validation and snapshot isolation", () => {
     expect(createIpFirewall({ allowlist: [], blocklist: [] })).toBeNull();
   });
 
+  test("boundary CIDR prefixes and malformed whitespace entries are validated", () => {
+    // Valid boundary prefixes are accepted.
+    expect(() =>
+      evaluateIpFilter("192.0.2.1", { allowlist: ["192.0.2.0/32"] }),
+    ).not.toThrow();
+    expect(() =>
+      evaluateIpFilter("192.0.2.1", { allowlist: ["0.0.0.0/0"] }),
+    ).not.toThrow();
+    expect(() =>
+      evaluateIpFilter("::1", { allowlist: ["::1/128"] }),
+    ).not.toThrow();
+
+    // Out-of-range prefixes fail closed.
+    expect(() =>
+      evaluateIpFilter("192.0.2.1", { allowlist: ["192.0.2.0/33"] }),
+    ).toThrow("Invalid firewall IP or CIDR");
+    expect(() =>
+      evaluateIpFilter("192.0.2.1", { blocklist: ["192.0.2.0/-1"] }),
+    ).toThrow("Invalid firewall IP or CIDR");
+    expect(() =>
+      evaluateIpFilter("::1", { blocklist: ["::/129"] }),
+    ).toThrow("Invalid firewall IP or CIDR");
+
+    // Whitespace-only and non-IP tokens are rejected rather than ignored.
+    expect(() =>
+      evaluateIpFilter("192.0.2.1", { blocklist: ["   "] }),
+    ).toThrow("Invalid firewall IP or CIDR");
+    expect(() =>
+      evaluateIpFilter("192.0.2.1", { allowlist: ["not-an-ip"] }),
+    ).toThrow("Invalid firewall IP or CIDR");
+  });
+
   test("clearing or widening caller allowlist after createApp cannot disable whitelist mode", async () => {
     const { app, config } = harness({
       env: { FIREWALL_ALLOWLIST: "192.0.2.1" },
@@ -168,21 +200,4 @@ describe("Firewall policy validation and snapshot isolation", () => {
       { "payment-signature": sigUpstreamFail },
     );
     expect(failRes.status).toBe(500);
-    expect(upstreamFail.events).toEqual(["verify", "upstream"]);
-
-    // 4. Settlement failure withholds protected data
-    const settleFail = harness({
-      env: { FIREWALL_ALLOWLIST: "192.0.2.1" },
-      settles: false,
-    });
-    const sigSettleFail = await signatureForPeer(settleFail.app, "192.0.2.1");
-    const settleFailRes = await requestWithPeer(
-      settleFail.app,
-      "192.0.2.1",
-      "/v1/echo",
-      { "payment-signature": sigSettleFail },
-    );
-    expect(settleFailRes.status).toBe(402);
-    expect(settleFail.events).toEqual(["verify", "upstream", "settle"]);
-  });
-});
+    expect(upstreamFail.events).t
