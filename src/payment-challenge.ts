@@ -55,7 +55,15 @@ export async function checkPaymentChallenge(
 ): Promise<PaymentChallengeReport> {
   let url: URL;
   try {
-    url = new URL(options.url);
+    const target = options.url;
+    url = new URL(target);
+    // URL parsing can repair missing slashes or join a split hostname.
+    // Check the raw target before sending a diagnostic request.
+    if (
+      ["http:", "https:"].includes(url.protocol) &&
+      (!/^https?:\/\/[^/\\?#\s]/i.test(target) || /[\t\r\n]/.test(target))
+    )
+      throw new Error("Invalid endpoint authority");
   } catch {
     throw new Error("Supply a valid HTTP(S) payment endpoint URL.");
   }
