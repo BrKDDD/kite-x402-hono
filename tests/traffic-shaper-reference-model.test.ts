@@ -81,7 +81,12 @@ function refSchedule(
       rejected: [...state.rejected, { id, reason: "overflow" }],
     };
   }
-  return { ...state, queue: refEnqueue(state.queue, { id, priority: prio }) };
+  const task = {
+    id,
+    priority: prio,
+    ...(signal ? { abortTag: `abort-${id}` } : {}),
+  };
+  return { ...state, queue: refEnqueue(state.queue, task) };
 }
 
 function refRelease(state: RefState, id: string): RefState {
@@ -404,7 +409,7 @@ describe("traffic shaper independent scheduling reference model", () => {
     expect(executed).toEqual(["active", "later"]);
   });
 
-  test("reclaims expired queued tasks on overflow and skips overdue items on dequeue", async () => {
+  test("a timed-out task leaves the queue before the next task runs", async () => {
     const shaper = new TrafficShaper({
       maxConcurrency: 1,
       maxQueueDepth: 2,
@@ -435,6 +440,7 @@ describe("traffic shaper independent scheduling reference model", () => {
 
   test("agrees with the priority scheduler over deterministic mixed histories", async () => {
     let steps = 0;
+    let queuedAborts = 0;
     for (let seed = 1; seed <= 4; seed++) {
       const random = seededRandom(seed * 1103515245);
       const maxConcurrency = 1 + Math.floor(random() * 2);
@@ -483,25 +489,29 @@ describe("traffic shaper independent scheduling reference model", () => {
           task.done.resolve();
           ref = refRelease(ref, id);
         } else if (ref.queue.length > 0) {
-          const item = ref.queue[Math.floor(random() * ref.queue.length)]!;
-          if (item.abortTag !== undefined) {
+          const item = ref.queue.find((task) => task.abortTag !== undefined);
+          if (item?.abortTag !== undefined) {
             const task = live.tasks.find((t) => t.id === item.id)!;
-            task.controller?.abort(new Error("queued-cancel"));
+            task.controller!.abort(new Error("queued-cancel"));
             ref = refAbort(ref, item.abortTag);
+            queuedAborts++;
           }
         }
         await flush();
         compare(live, ref, maxConcurrency, maxQueueDepth);
         steps++;
       }
-      for (const id of [...ref.active]) {
+      while (ref.active.length > 0) {
+        const id = ref.active[0]!;
         const task = live.tasks.find((item) => item.id === id)!;
         task.done.resolve();
         ref = refRelease(ref, id);
+        await flush();
+        compare(live, ref, maxConcurrency, maxQueueDepth);
       }
-      await flush();
-      compare(live, ref, maxConcurrency, maxQueueDepth);
+      expect(live.settled.size).toBe(live.tasks.length);
     }
     expect(steps).toBe(120);
+    expect(queuedAborts).toBeGreaterThan(0);
   });
 });
