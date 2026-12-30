@@ -871,3 +871,11 @@ cross-worker coordination or protection from forward wall-clock jumps. The
 constructor accepts only an array of nonempty string endpoints, rejecting strings,
 array-like objects and other coercible values rather than treating their
 characters or properties as endpoints.
+
+### Idempotency key type validation
+
+`IdempotencyCache.validateKey()` accepts only primitive strings matching the documented key
+pattern. Non-string values (numbers, arrays, boxed strings, objects or symbols) now return
+`false` instead of being coerced by the regular expression or throwing a `TypeError`.
+Empty, overlong and whitespace-containing strings remain invalid; valid keys are unchanged.
+This method only validates the local key format and does not authenticate a payment.
