@@ -490,3 +490,11 @@ POST 会真实发送正文，只可用于自己控制的接口；支付保护配
 同一端点的连续失败段内，回退的时间戳不能缩短从最新失败时刻起算的冷却；之后的前进失败会延长冷却。
 恢复仍使用严格的 `now - lastFailureTime > cooldownPeriodMs` 边界。`recordSuccess` 或冷却恢复会结束失败段，
 后续失败从自己的时间戳重新起算；其他端点状态相互独立。非有限时钟仍然无效。
+
+### CORS 允许列表形状校验
+
+`isValidCorsOrigin(origin, allowedOrigins, credentials)` 要求 `allowedOrigins` 必须是数组。
+单个字符串、`null`、`undefined`、`Set` 或带 `includes` 方法的对象等畸形策略现在返回 `false`，
+不再通过 `String.prototype.includes` 做子串匹配（例如 `"https://kite.ai/"` 或 `"*"` 会错误放行来源），
+也不再抛出原始 `TypeError`。合法精确来源数组、通配符以及携带凭证时的通配符限制保持不变。
+该辅助函数不会自动安装到默认网关。

@@ -871,3 +871,13 @@ cross-worker coordination or protection from forward wall-clock jumps. The
 constructor accepts only an array of nonempty string endpoints, rejecting strings,
 array-like objects and other coercible values rather than treating their
 characters or properties as endpoints.
+
+### CORS allowlist shape validation
+
+`isValidCorsOrigin(origin, allowedOrigins, credentials)` requires `allowedOrigins` to be an
+array. Malformed policies such as a single string, `null`, `undefined`, a `Set` or an
+object with an `includes` method now return `false` instead of coercing through
+`String.prototype.includes` (which let values like `"https://kite.ai/"` or `"*"` authorize
+origins) or throwing a raw `TypeError`. Valid exact-origin arrays, wildcard handling and
+the credentialed wildcard restriction are unchanged. This helper is not installed in the
+default gateway.
