@@ -94,7 +94,9 @@ export class IdempotencyCache {
   }
 
   public validateKey(key: string | null | undefined): boolean {
-    if (!key) return false;
+    // Only primitive strings are keys; RegExp.test would coerce numbers,
+    // arrays and objects (and throw on symbols).
+    if (typeof key !== "string" || key.length === 0) return false;
     return IDEMPOTENCY_KEY_PATTERN.test(key);
   }
 
