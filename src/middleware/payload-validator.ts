@@ -22,6 +22,8 @@ export function sanitizeString(input: unknown): string {
  * @returns `true` if the string matches the expected EVM address format.
  */
 export function isValidEvmAddress(address: string): boolean {
+  // RegExp.test converts its input to a string; only primitive strings are addresses.
+  if (typeof address !== "string") return false;
   return /^0x[a-fA-F0-9]{40}$/.test(address);
 }
 
