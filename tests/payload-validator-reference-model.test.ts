@@ -52,7 +52,8 @@ function refSanitize(input: unknown): string {
     .join("");
 }
 
-function refIsValidEvmAddress(address: string): boolean {
+function refIsValidEvmAddress(address: unknown): boolean {
+  if (typeof address !== "string") return false;
   if (address.length !== 42) return false;
   if (address.charCodeAt(0) !== 0x30 || address.charCodeAt(1) !== 0x78)
     return false;
@@ -144,6 +145,23 @@ describe("payload validator independent reference model", () => {
     ];
     for (const address of samples) {
       expect(isValidEvmAddress(address)).toBe(refIsValidEvmAddress(address));
+    }
+    // RegExp.test coerces non-strings; only primitive strings are addresses.
+    const nonStrings: unknown[] = [
+      null,
+      undefined,
+      42,
+      false,
+      {},
+      [],
+      VALID_PAYER as unknown as { toString(): string },
+      () => VALID_PAYER,
+      Symbol(VALID_PAYER),
+    ];
+    for (const address of nonStrings) {
+      expect(isValidEvmAddress(address as string)).toBe(
+        refIsValidEvmAddress(address),
+      );
     }
   });
 
