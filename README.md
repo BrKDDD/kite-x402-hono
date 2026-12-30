@@ -879,3 +879,13 @@ pattern. Non-string values (numbers, arrays, boxed strings, objects or symbols) 
 `false` instead of being coerced by the regular expression or throwing a `TypeError`.
 Empty, overlong and whitespace-containing strings remain invalid; valid keys are unchanged.
 This method only validates the local key format and does not authenticate a payment.
+
+### CORS allowlist shape validation
+
+`isValidCorsOrigin(origin, allowedOrigins, credentials)` requires `allowedOrigins` to be an
+array. Malformed policies such as a single string, `null`, `undefined`, a `Set` or an
+object with an `includes` method now return `false` instead of coercing through
+`String.prototype.includes` (which let values like `"https://kite.ai/"` or `"*"` authorize
+origins) or throwing a raw `TypeError`. Valid exact-origin arrays, wildcard handling and
+the credentialed wildcard restriction are unchanged. This helper is not installed in the
+default gateway.
