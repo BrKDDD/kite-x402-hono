@@ -1,6 +1,22 @@
 import { expect, test } from "bun:test";
 import { LatencyHistogram } from "../src/telemetry/latency-histogram.js";
 
+test("strict TypeScript callers can sum bucket and overflow counts directly", () => {
+  const histogram = new LatencyHistogram([10, 50]);
+  function sampleCount(): number {
+    const { buckets, overflowCount } = histogram.getStats();
+    return buckets.reduce<number>(
+      (sum, { count }) => sum + count,
+      overflowCount,
+    );
+  }
+
+  expect(sampleCount()).toBe(0);
+  histogram.record(10);
+  histogram.record(51);
+  expect(sampleCount()).toBe(2);
+});
+
 test("a configured histogram distinguishes long facilitator observations", () => {
   const bounds = [0, 2500, 10000, 90000];
   const histogram = new LatencyHistogram(bounds);
