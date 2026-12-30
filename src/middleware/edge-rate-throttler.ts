@@ -114,6 +114,12 @@ export class EdgeRateThrottler {
         allowed,
         remaining: Math.max(0, this.maxRequests - count),
       };
+    } catch (error) {
+      // Surface backend failures without committing a high-water mark; the
+      // finally block below still releases all in-flight reservations.
+      throw error instanceof Error
+        ? error
+        : new Error("Backend increment failed");
     } finally {
       // 整组重叠调用结束才释放临时峰值，包含抛错或返回无效计数的路径。
       const active = this.inFlightWindowsByClient.get(clientId);
