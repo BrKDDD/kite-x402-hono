@@ -14,6 +14,9 @@ export function isValidCorsOrigin(
   credentials = false,
 ): boolean {
   if (!origin || !isSerializedOrigin(origin)) return false;
+  // A malformed policy (string, array-like or object) must fail closed rather
+  // than using String#includes substring matching or throw a raw TypeError.
+  if (!Array.isArray(allowedOrigins)) return false;
   if (allowedOrigins.includes(origin)) return true;
   return !credentials && allowedOrigins.includes("*");
 }

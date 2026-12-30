@@ -85,6 +85,7 @@ executable to verify which version the consumer installed.
 
 ```sh
 npm pack --dry-run
+root="$PWD"
 archive="$PWD/$(npm pack --silent)"
 consumer="$(mktemp -d)"
 npm --prefix "$consumer" install "$archive"
@@ -92,9 +93,19 @@ npm --prefix "$consumer" install "$archive"
   cd "$consumer"
   ./node_modules/.bin/kite-x402-hono --version
   ./node_modules/.bin/kite-x402-hono --help
+  cp "$root/.github/scripts/check-packed-consumer.mts" .
+  "$root/node_modules/.bin/tsc" --noEmit --strict --noUncheckedIndexedAccess \
+    --exactOptionalPropertyTypes --skipLibCheck --module NodeNext --target ES2022 check-packed-consumer.mts
+  bun check-packed-consumer.mts
   bun node_modules/kite-x402-hono/dist/acceptance-report.js --json
 )
 ```
+
+The TypeScript example resolves imports from the installed package. It checks
+one microdollar on both Kite networks and sums latency counts including overflow.
+It runs locally without a wallet or RPC connection.
+这个 TypeScript 示例从安装包导入公开接口，核对两个 Kite 网络上百万分之一美元的原子金额，
+并汇总包含溢出桶的延迟计数。整个过程在本地运行，无需钱包或 RPC 连接。
 
 The local version comes from the checkout's `package.json`. Use the
 `test-and-package-evidence` artifact to compare the source and installed results

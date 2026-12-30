@@ -70,3 +70,29 @@ test("an encoded number sign in the path is not a fragment", async () => {
   expect(report.code).toBe("missing_header");
   expect(fetched).toBe("https://gateway.example/v1/a%23b");
 });
+
+test.each([
+  "https:gateway.example/v1/echo",
+  "https:/gateway.example/v1/echo",
+  "https:///gateway.example/v1/echo",
+  "https://\\gateway.example/v1/echo",
+  "https://gate\nway.example/v1/echo",
+  "http:/localhost/v1/echo",
+])("rejects malformed authority %j before sending a POST", async (url) => {
+  const { message, calls } = await rejectionFor(url, {
+    method: "POST",
+    jsonBody: "{}",
+  });
+  expect(calls).toBe(0);
+  expect(message).toContain("valid HTTP(S)");
+});
+
+test("preserves encoded separators in explicit challenge URLs", async () => {
+  const url = "https://gateway.example/v1/a%2Fb?next=%2F%2Ftest";
+  const seen: string[] = [];
+  await checkPaymentChallenge({ ...policy, url }, async (target) => {
+    seen.push(target);
+    return new Response(null, { status: 402 });
+  });
+  expect(seen).toEqual([url]);
+});

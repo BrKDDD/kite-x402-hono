@@ -57,6 +57,10 @@ jobs:
           cd "$RUNNER_TEMP/package-smoke"
           npm init -y
           npm install "$PACKAGE"
+          cp "$GITHUB_WORKSPACE/.github/scripts/check-packed-consumer.mts" .
+          "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --noUncheckedIndexedAccess \
+            --exactOptionalPropertyTypes --skipLibCheck --module NodeNext --target ES2022 check-packed-consumer.mts
+          bun check-packed-consumer.mts
           node "$GITHUB_WORKSPACE/.github/scripts/check-packed-report.mjs" "$GITHUB_WORKSPACE/reports"
           installed_report="$GITHUB_WORKSPACE/reports/installed-acceptance-summary.json"
           status=0

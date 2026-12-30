@@ -2,6 +2,8 @@
 
 ## 0.9.0
 
+- Expose numeric latency counts to strict TypeScript consumers. Compile and run a clean consumer against the packed declarations and both Kite networks' price conversions.
+- Reject non-string EVM addresses and idempotency keys, malformed CORS allowlists and malformed HTTP(S) challenge targets.
 - Add `--fail-on-removed` to acceptance comparisons so CI can catch missing checks even when the remaining checks pass.
 - Read service probe statuses once, reuse active sliding windows and reject invalid client identifiers in rate limiters and tiered fees.
 - Reject array filters in settlement queries to avoid returning unrelated receipts.

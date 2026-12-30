@@ -871,3 +871,21 @@ cross-worker coordination or protection from forward wall-clock jumps. The
 constructor accepts only an array of nonempty string endpoints, rejecting strings,
 array-like objects and other coercible values rather than treating their
 characters or properties as endpoints.
+
+### Idempotency key type validation
+
+`IdempotencyCache.validateKey()` accepts only primitive strings matching the documented key
+pattern. Non-string values (numbers, arrays, boxed strings, objects or symbols) now return
+`false` instead of being coerced by the regular expression or throwing a `TypeError`.
+Empty, overlong and whitespace-containing strings remain invalid; valid keys are unchanged.
+This method only validates the local key format and does not authenticate a payment.
+
+### CORS allowlist shape validation
+
+`isValidCorsOrigin(origin, allowedOrigins, credentials)` requires `allowedOrigins` to be an
+array. Malformed policies such as a single string, `null`, `undefined`, a `Set` or an
+object with an `includes` method now return `false` instead of coercing through
+`String.prototype.includes` (which let values like `"https://kite.ai/"` or `"*"` authorize
+origins) or throwing a raw `TypeError`. Valid exact-origin arrays, wildcard handling and
+the credentialed wildcard restriction are unchanged. This helper is not installed in the
+default gateway.
