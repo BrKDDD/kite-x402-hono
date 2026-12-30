@@ -53,8 +53,9 @@ export class LatencyHistogram {
     return {
       totalCount: this.totalCount,
       averageMs: this.totalCount > 0 ? this.sumMs / this.totalCount : 0,
-      buckets: this.buckets.map((b, i) => ({ le: b, count: this.counts[i] })),
-      overflowCount: this.counts[this.counts.length - 1],
+      // Construction initializes one counter per bound plus a final overflow slot.
+      buckets: this.buckets.map((b, i) => ({ le: b, count: this.counts[i]! })),
+      overflowCount: this.counts[this.counts.length - 1]!,
     };
   }
 }
