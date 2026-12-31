@@ -44,12 +44,13 @@ export class ReadinessProbe {
 
   constructor(options: ReadinessProbeOptions = {}) {
     const timeoutMs = options.timeoutMs ?? 3000;
-    for (const n of [options.cacheTtlMs ?? 5000, timeoutMs])
+    const cacheTtlMs = options.cacheTtlMs ?? 5000;
+    for (const n of [cacheTtlMs, timeoutMs])
       if (!Number.isFinite(n) || n <= 0)
         throw new Error("Invalid probe limits");
     // 缓存TTL仅做时间差比较；只有实际交给setTimeout的请求截止需要此上界。
     if (timeoutMs > 2_147_483_647) throw new Error("Invalid probe limits");
-    this.cacheTtlMs = options.cacheTtlMs ?? 5_000;
+    this.cacheTtlMs = cacheTtlMs;
     this.defaultTimeoutMs = timeoutMs;
   }
 
