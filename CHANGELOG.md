@@ -2,6 +2,8 @@
 
 ## 0.9.0
 
+- Update Hono and apply a temporary root override for ws. Record separate production audits for plain and configured npm consumers. See SECURITY.md for application setup.
+- Reject malformed Unicode response content, invalid compression media types and raw backslashes in payment challenge paths.
 - Expose numeric latency counts to strict TypeScript consumers. Compile and run a clean consumer against the packed declarations and both Kite networks' price conversions.
 - Reject non-string EVM addresses and idempotency keys, malformed CORS allowlists and malformed HTTP(S) challenge targets.
 - Add `--fail-on-removed` to acceptance comparisons so CI can catch missing checks even when the remaining checks pass.
