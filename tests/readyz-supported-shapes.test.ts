@@ -218,5 +218,6 @@ test("a malformed response does not poison later valid readiness checks", async 
   expect(good.status).toBe(200);
   const body = await good.json();
   expect(body.network).toBe(kind.network);
+  expect(calls).toBe(2);
   expect(events).toEqual([]);
 });

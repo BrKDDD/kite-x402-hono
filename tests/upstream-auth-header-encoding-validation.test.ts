@@ -12,8 +12,8 @@ const env = {
 };
 
 /**
- * Credentials containing non-ASCII characters cannot be represented in an HTTP
- * header value, so configuration loading must reject them. The preflight report
+ * Credentials containing characters outside the Fetch Headers byte range
+ * must be rejected during configuration loading. The preflight report
  * must also avoid echoing the rejected credential in either its formatted text
  * or its serialized form.
  */

@@ -34,8 +34,8 @@ test.each([
   },
 );
 
-// A denied retry that requests more tokens than the bucket can ever hold must
-// not reset the refill baseline for a later, smaller request.
+// The bucket holds three tokens, but less than one has refilled when each
+// two-token retry arrives. A later one-token request must still be on time.
 test("denied retries of a multi-token cost do not delay a later smaller cost", () => {
   const limiter = new AdaptiveRateLimiter({
     capacity: 3,
@@ -43,8 +43,6 @@ test("denied retries of a multi-token cost do not delay a later smaller cost", (
   });
   expect(limiter.consume("quiet", 3, 0).allowed).toBe(true);
   expect(limiter.consume("busy", 3, 0).allowed).toBe(true);
-  // Each denied retry asks for more than the bucket can ever hold refilled
-  // within the retry interval, so it must not move the refill baseline.
   for (let i = 1; i < 10; i++)
     expect(limiter.consume("busy", 2, i * 100).allowed).toBe(false);
   const quiet = limiter.consume("quiet", 1, 1000);
