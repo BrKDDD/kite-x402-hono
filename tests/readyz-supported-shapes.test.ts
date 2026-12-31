@@ -36,6 +36,25 @@ async function unavailable(value: unknown) {
 }
 
 /**
+ * Asserts that a well-formed but unmatched advertisement yields the more
+ * specific `network_not_offered` diagnostic while remaining side-effect free.
+ */
+async function networkNotOffered(kinds: unknown[]) {
+  const { app, events } = harness({
+    facilitator: { getSupported: async () => wire({ kinds }) },
+  });
+  const r = await app.request("/readyz");
+  expect(r.status).toBe(503);
+  expect(await r.json()).toEqual({
+    ok: false,
+    error: "network_not_offered",
+    network: kind.network,
+  });
+  expect(r.headers.get("cache-control")).toBe("no-store");
+  expect(events).toEqual([]);
+}
+
+/**
  * The top-level `getSupported` response must be an object containing a
  * `kinds` array. Anything else is treated as an unavailable facilitator
  * rather than surfacing an internal error.
@@ -43,6 +62,10 @@ async function unavailable(value: unknown) {
 test("malformed supported containers report unavailable instead of internal error", async () => {
   for (const value of [
     null,
+    undefined,
+    true,
+    0,
+    "invalid",
     {},
     [],
     { kinds: null },
@@ -61,6 +84,8 @@ test("malformed kind entries are handled inside the availability boundary", asyn
   for (const entry of [
     null,
     1,
+    "exact",
+    [],
     {},
     { ...kind, network: 1 },
     { ...kind, scheme: null },
@@ -91,19 +116,8 @@ test("valid but unmatched offerings retain network_not_offered", async () => {
     [{ ...kind, x402Version: 1 }],
     [{ ...kind, scheme: "other" }],
     [{ ...kind, network: "eip155:9999" }],
-  ]) {
-    const { app, events } = harness({
-      facilitator: { getSupported: async () => wire({ kinds }) },
-    });
-    const r = await app.request("/readyz");
-    expect(r.status).toBe(503);
-    expect(await r.json()).toEqual({
-      ok: false,
-      error: "network_not_offered",
-      network: kind.network,
-    });
-    expect(events).toEqual([]);
-  }
+  ])
+    await networkNotOffered(kinds);
 });
 
 /**
@@ -186,11 +200,23 @@ test("a malformed response does not poison later valid readiness checks", async 
   let calls = 0;
   const { app, events } = harness({
     facilitator: {
-      getSupported: async () => wire(calls++ ? { kinds: [kind] } : null),
+      getSupported: async () => {
+        calls++;
+        return calls === 1 ? wire({ kinds: [null] }) : wire({ kinds: [kind] });
+      },
     },
   });
-  expect((await app.request("/readyz")).status).toBe(503);
-  expect((await app.request("/readyz")).status).toBe(200);
-  expect(calls).toBe(2);
+
+  const bad = await app.request("/readyz");
+  expect(bad.status).toBe(503);
+  expect(await bad.json()).toEqual({
+    ok: false,
+    error: "facilitator_unavailable",
+  });
+
+  const good = await app.request("/readyz");
+  expect(good.status).toBe(200);
+  const body = await good.json();
+  expect(body.network).toBe(kind.network);
   expect(events).toEqual([]);
 });
