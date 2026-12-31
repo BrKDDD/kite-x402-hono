@@ -79,7 +79,13 @@ function httpUrl(value: string, key: string, originOnly = false): string {
 export function loadConfig(
   env: Record<string, string | undefined> = process.env,
 ): Config {
-  const get = (key: string, fallback = "") => env[key]?.trim() || fallback;
+  return loadConfigFrom((key) => env[key]);
+}
+
+export function loadConfigFrom(
+  read: (key: string) => string | undefined,
+): Config {
+  const get = (key: string, fallback = "") => read(key)?.trim() || fallback;
   const payTo = get("PAY_TO");
   if (!/^0x[\da-fA-F]{40}$/.test(payTo) || /^0x0{40}$/i.test(payTo))
     throw new Error("PAY_TO must be a nonzero EVM address");
