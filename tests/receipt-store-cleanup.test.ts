@@ -1,7 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { ReceiptStore, type StoredReceipt } from "../src/receipt-store.js";
 
-const NOW = Date.now();
+const NOW = 1_700_000_000_000;
 const SVC = "0xService";
 
 function receipt(i: number, at = NOW): StoredReceipt {
@@ -17,6 +24,9 @@ function receipt(i: number, at = NOW): StoredReceipt {
 }
 
 describe("ReceiptStore cleanup does not scale with retained entries", () => {
+  beforeEach(() => setSystemTime(NOW));
+  afterEach(() => setSystemTime());
+
   test("read cost stays flat as the store fills", () => {
     const small = new ReceiptStore({
       maxEntries: 6_000,
@@ -29,35 +39,46 @@ describe("ReceiptStore cleanup does not scale with retained entries", () => {
     for (let i = 0; i < 100; i++) small.saveReceipt(receipt(i));
     for (let i = 0; i < 5_000; i++) large.saveReceipt(receipt(i));
 
-    const ops = 2_000;
+    const hashes = Array.from({ length: 100 }, (_, i) => receipt(i).txHash);
+    const ops = 4_000;
     const measure = (store: ReceiptStore) => {
       const start = Bun.nanoseconds();
       for (let i = 0; i < ops; i++)
-        store.getByTxHash(`0x${(i % 100).toString(16).padStart(8, "0")}`);
+        store.getByTxHash(hashes[i % hashes.length]!);
       return Bun.nanoseconds() - start;
     };
 
-    // Warm both up so JIT does not favour one branch.
     measure(small);
     measure(large);
-    const smallNs = measure(small);
-    const largeNs = measure(large);
+    const ratios = Array.from({ length: 7 }, (_, i) => {
+      if (i % 2 === 0) {
+        const smallNs = measure(small);
+        return measure(large) / smallNs;
+      }
+      const largeNs = measure(large);
+      return largeNs / measure(small);
+    }).sort((a, b) => a - b);
 
     // With a full scan the 50x larger store costs ~50x more. A constant-time
-    // lookup keeps the ratio near 1 with generous headroom for CI noise.
-    expect(largeNs).toBeLessThan(smallNs * 5);
+    // lookup keeps the median near 1 even with timing outliers on CI.
+    expect(ratios[3]!).toBeLessThan(5);
   });
 
   test("retention still removes expired entries on every read path", () => {
-    const store = new ReceiptStore({ retentionMs: 100 });
-    store.saveReceipt({ ...receipt(1, NOW - 200), txHash: "0xby-hash" });
-    store.saveReceipt({ ...receipt(2, NOW - 200), txHash: "0x-by-payer" });
-    store.saveReceipt({ ...receipt(3, NOW - 200), txHash: "0x-by-size" });
+    const saved = receipt(1);
+    const byHash = new ReceiptStore({ retentionMs: 100 });
+    const byPayer = new ReceiptStore({ retentionMs: 100 });
+    const bySize = new ReceiptStore({ retentionMs: 100 });
+    for (const store of [byHash, byPayer, bySize]) {
+      store.saveReceipt(saved);
+      expect(store.size()).toBe(1);
+    }
 
-    // Each public read must observe expiry, not just getByTxHash.
-    expect(store.getByTxHash("0xby-hash")).toBeUndefined();
-    expect(store.getByPayer("0x0001")).toEqual([]);
-    expect(store.size()).toBe(0);
+    // Use separate stores so each read is the first to observe expiry.
+    setSystemTime(NOW + 100);
+    expect(byHash.getByTxHash(saved.txHash)).toBeUndefined();
+    expect(byPayer.getByPayer(saved.payerAddress)).toEqual([]);
+    expect(bySize.size()).toBe(0);
   });
 
   test("a save overwrites the same txHash without duplicating its expiry entry", () => {
@@ -68,12 +89,12 @@ describe("ReceiptStore cleanup does not scale with retained entries", () => {
       requestId: "old",
     });
     store.saveReceipt({
-      ...receipt(2, NOW + 10_000),
+      ...receipt(2, NOW + 50),
       txHash: "0xdup",
       requestId: "new",
     });
 
-    // Old copy had expired; the replacement is future-dated and must survive.
+    setSystemTime(NOW + 100);
     expect(store.getByTxHash("0xdup")?.requestId).toBe("new");
     expect(store.size()).toBe(1);
   });
@@ -82,25 +103,35 @@ describe("ReceiptStore cleanup does not scale with retained entries", () => {
     const store = new ReceiptStore({ retentionMs: 100 });
     // Insert newest first, then older ones — the heap must reorder by deadline.
     store.saveReceipt({ ...receipt(1, NOW), txHash: "0xnewest" });
-    store.saveReceipt({ ...receipt(2, NOW - 1_000), txHash: "0xoldest" });
-    store.saveReceipt({ ...receipt(3, NOW - 500), txHash: "0xmiddle" });
+    store.saveReceipt({ ...receipt(2, NOW - 80), txHash: "0xoldest" });
+    store.saveReceipt({ ...receipt(3, NOW - 40), txHash: "0xmiddle" });
 
+    expect(store.size()).toBe(3);
+    setSystemTime(NOW + 20);
     expect(store.getByTxHash("0xoldest")).toBeUndefined();
+    expect(store.getByTxHash("0xmiddle")?.requestId).toBe("r3");
+    setSystemTime(NOW + 60);
     expect(store.getByTxHash("0xmiddle")).toBeUndefined();
     expect(store.getByTxHash("0xnewest")?.requestId).toBe("r1");
   });
 
   test("overwriting the earliest-deadline receipt leaves no stale heap root", () => {
     const store = new ReceiptStore({ retentionMs: 100 });
-    store.saveReceipt({ ...receipt(9, NOW - 1_000), txHash: "0xroot" });
-    // Same key, fresh timestamp: the old (expired) heap entry must be removed.
+    store.saveReceipt({ ...receipt(9, NOW - 80), txHash: "0xroot" });
+    const other = receipt(10);
+    store.saveReceipt(other);
+    // The previous deadline must not evict the replacement.
     store.saveReceipt({
-      ...receipt(9, NOW + 10_000),
+      ...receipt(9, NOW + 50),
       txHash: "0xroot",
       requestId: "replacement",
     });
 
+    setSystemTime(NOW + 20);
     expect(store.getByTxHash("0xroot")?.requestId).toBe("replacement");
+    expect(store.getByTxHash(other.txHash)).toBeDefined();
+    setSystemTime(NOW + 100);
+    expect(store.getByTxHash(other.txHash)).toBeUndefined();
     expect(store.size()).toBe(1);
   });
 });
