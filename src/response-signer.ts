@@ -31,6 +31,22 @@ const isReceiptIdentifier = (value: unknown): value is string =>
 const isReceiptTimestamp = (value: number): boolean =>
   Number.isSafeInteger(value) && value >= 0;
 
+// UTF-8 replaces unpaired surrogates with U+FFFD, so distinct strings would
+// otherwise produce the same body hash and verify against the same receipt.
+function isWellFormedContent(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i++;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export class ResponseSigner {
   private secret: string;
   private keyId: string;
@@ -56,6 +72,8 @@ export class ResponseSigner {
    * Generates a deterministic hash of the response payload.
    */
   public hashContent(content: string): string {
+    if (typeof content === "string" && !isWellFormedContent(content))
+      throw new Error("Response content must be well-formed Unicode");
     return "0x" + createHash("sha256").update(content).digest("hex");
   }
 
@@ -119,6 +137,7 @@ export class ResponseSigner {
     const now = Date.now();
     if (
       typeof responseBody !== "string" ||
+      !isWellFormedContent(responseBody) ||
       !isReceiptIdentifier(snapshot.paymentTxHash) ||
       !isReceiptIdentifier(snapshot.requestId) ||
       typeof snapshot.bodyHash !== "string" ||
