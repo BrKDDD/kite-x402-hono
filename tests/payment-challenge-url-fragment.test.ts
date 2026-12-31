@@ -96,3 +96,26 @@ test("preserves encoded separators in explicit challenge URLs", async () => {
   });
   expect(seen).toEqual([url]);
 });
+
+test.each([
+  "https://gateway.example\\v1/echo",
+  "https://gateway.example/v1\\echo?format=json",
+  "http://localhost:8080/v1/a\\..\\echo",
+])("rejects a backslash that would rewrite the POST route %j", async (url) => {
+  const { message, calls } = await rejectionFor(url, {
+    method: "POST",
+    jsonBody: "{}",
+  });
+  expect(calls).toBe(0);
+  expect(message).toContain("valid HTTP(S)");
+});
+
+test("encoded path backslashes and query data preserve the requested route", async () => {
+  const url = "https://gateway.example/v1/a%5Cb?pattern=a\\b";
+  const seen: string[] = [];
+  await checkPaymentChallenge({ ...policy, url }, async (target) => {
+    seen.push(target);
+    return new Response(null, { status: 402 });
+  });
+  expect(seen).toEqual([url]);
+});

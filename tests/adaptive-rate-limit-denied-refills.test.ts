@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 import { AdaptiveRateLimiter } from "../src/rate-limiter.js";
 
+/**
+ * Regression tests for `AdaptiveRateLimiter` refill accounting when a client
+ * repeatedly retries a request that is denied for insufficient tokens.
+ *
+ * A denied `consume` call must not advance the bucket's refill baseline: the
+ * client should gain tokens at exactly the configured refill rate regardless of
+ * how many denied retries it made in between. These tests cover floating-point
+ * drift, multi-token costs, backward clock steps, and idle-bucket cleanup.
+ */
+
 // Ten increments of 0.1 cannot be represented exactly, so storing the balance
 // after every denied retry can leave a client just short of its next token.
 test.each([
@@ -24,6 +34,8 @@ test.each([
   },
 );
 
+// The bucket holds three tokens, but less than one has refilled when each
+// two-token retry arrives. A later one-token request must still be on time.
 test("denied retries of a multi-token cost do not delay a later smaller cost", () => {
   const limiter = new AdaptiveRateLimiter({
     capacity: 3,
@@ -31,8 +43,6 @@ test("denied retries of a multi-token cost do not delay a later smaller cost", (
   });
   expect(limiter.consume("quiet", 3, 0).allowed).toBe(true);
   expect(limiter.consume("busy", 3, 0).allowed).toBe(true);
-  // Each denied retry asks for more than the bucket can ever hold refilled
-  // within the retry interval, so it must not move the refill baseline.
   for (let i = 1; i < 10; i++)
     expect(limiter.consume("busy", 2, i * 100).allowed).toBe(false);
   const quiet = limiter.consume("quiet", 1, 1000);
@@ -40,6 +50,8 @@ test("denied retries of a multi-token cost do not delay a later smaller cost", (
   expect(limiter.consume("busy", 1, 1000)).toEqual(quiet);
 });
 
+// Backward clock steps during denied retries must not rewind refill progress
+// or restore tokens that were already spent.
 test("clock rollback during denied retries does not restore spent adaptive tokens", () => {
   const limiter = new AdaptiveRateLimiter({
     capacity: 1,
@@ -53,6 +65,8 @@ test("clock rollback during denied retries does not restore spent adaptive token
   expect(limiter.consume("agent", 1, 1000).allowed).toBe(true);
 });
 
+// Denied retries update the bucket's last-seen timestamp; cleanup must still
+// reclaim the bucket once it is fully refilled and idle past the interval.
 test("cleanup still reclaims a bucket that denied retries kept observing", () => {
   const limiter = new AdaptiveRateLimiter({
     capacity: 1,

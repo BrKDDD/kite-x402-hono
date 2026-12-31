@@ -11,6 +11,12 @@ const env = {
   KITE_NETWORK: "testnet",
 };
 
+/**
+ * Credentials containing characters outside the Fetch Headers byte range
+ * must be rejected during configuration loading. The preflight report
+ * must also avoid echoing the rejected credential in either its formatted text
+ * or its serialized form.
+ */
 test.each(["private‘fixture", "private—fixture", "private😀fixture"])(
   "configuration rejects a credential that cannot be sent in an HTTP header",
   (credential) => {
@@ -28,6 +34,10 @@ test.each(["private‘fixture", "private—fixture", "private😀fixture"])(
   },
 );
 
+/**
+ * Valid HTTP header values, including Basic credentials and Latin-1 text, must
+ * be preserved exactly as configured when passed through the Headers API.
+ */
 test.each(["Basic dGVzdDpmaXh0dXJl", "café"])(
   "preserves each valid existing HTTP header value",
   (credential) => {

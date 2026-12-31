@@ -1,6 +1,31 @@
 import { expect, test } from "bun:test";
 import { EdgeRateThrottler } from "../src/middleware/edge-rate-throttler.js";
 
+test("non-Error backend failures release the reservation without exposing the rejection value", async () => {
+  let attempts = 0;
+  const limiter = new EdgeRateThrottler(
+    {
+      get: async () => null,
+      increment: async () => {
+        if (++attempts === 1) throw "private backend detail";
+        return 1;
+      },
+    },
+    1,
+    60,
+    () => 60_000,
+    1,
+  );
+  await expect(limiter.isAllowed("first")).rejects.toThrow(
+    /^Backend increment failed$/,
+  );
+  expect(await limiter.isAllowed("second")).toEqual({
+    allowed: true,
+    remaining: 0,
+  });
+  expect(attempts).toBe(2);
+});
+
 /**
  * Verifies that backend failures and malformed counter responses do not
  * consume client capacity in the throttler.

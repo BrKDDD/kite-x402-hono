@@ -56,11 +56,15 @@ describe("TrafficShaper", () => {
 
   it("rejects when queue capacity is exceeded", async () => {
     const shaper = new TrafficShaper({ maxConcurrency: 1, maxQueueDepth: 1 });
-    shaper.schedule(() => new Promise(() => {})); // occupies slot
-    shaper.schedule(() => new Promise(() => {})); // occupies queue 1
+    const gate = Promise.withResolvers<void>();
+    const active = shaper.schedule(() => gate.promise);
+    const queued = shaper.schedule(async () => "queued");
+    const overflow = shaper.schedule(() => Promise.resolve());
 
-    expect(shaper.schedule(() => Promise.resolve())).rejects.toThrow(
-      "overflow",
-    );
+    const rejected = expect(overflow).rejects.toThrow("overflow");
+    gate.resolve();
+    await Promise.all([active, queued, rejected]);
+
+    expect(shaper.stats).toMatchObject({ active: 0, queued: 0 });
   });
 });

@@ -5,6 +5,8 @@ test.each([
   "Application/JSON; Charset=UTF-8",
   "  TEXT/PLAIN  ",
   "application/problem+JSON",
+  "Application/Vnd.Kite+JSON; charset=utf-8",
+  "text/x-c++",
   "application/json-seq",
   "application/x-ndjson",
   "application/javascript",
@@ -28,6 +30,16 @@ test.each([
   "application/",
   "/json",
   "application",
+  "text/",
+  "text/   ; charset=utf-8",
+  "text/plain/extra",
+  "text/plain, image/png",
+  "text/with space",
+  "report+json",
+  "/problem+json",
+  "bad type/problem+json",
+  "application/problem/extra+json",
+  "application/+json",
 ])("does not compress malformed or empty media type %j", (mediaType) => {
   expect(shouldCompress(2048, mediaType)).toBe(false);
 });
