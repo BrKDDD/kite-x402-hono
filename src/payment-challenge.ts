@@ -61,7 +61,10 @@ export async function checkPaymentChallenge(
     // Check the raw target before sending a diagnostic request.
     if (
       ["http:", "https:"].includes(url.protocol) &&
-      (!/^https?:\/\/[^/\\?#\s]/i.test(target) || /[\t\r\n]/.test(target))
+      (!/^https?:\/\/[^/\\?#\s]/i.test(target) ||
+        /[\t\r\n]/.test(target) ||
+        // HTTP URL parsing treats a raw backslash as a slash before the query.
+        /^[^?#]*\\/.test(target))
     )
       throw new Error("Invalid endpoint authority");
   } catch {
