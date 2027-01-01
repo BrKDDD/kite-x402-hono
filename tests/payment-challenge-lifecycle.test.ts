@@ -4,8 +4,8 @@
  * These tests pin down the observable contract around request termination:
  * - a configured `timeoutMs` deadline always settles the returned report,
  *   even when the injected `fetch` ignores the abort signal;
- * - caller cancellation settles the report as `cancelled` without contacting
- *   the endpoint and without exposing the abort reason;
+ * - caller cancellation hides the abort reason. A pre-cancelled request
+ *   never contacts the endpoint;
  * - responses or rejections that arrive after the report has settled are
  *   discarded (and their bodies cancelled) rather than surfacing as errors;
  * - cancellation listeners registered on the caller's `AbortSignal` are
@@ -210,3 +210,30 @@ test.each([
     }
   },
 );
+
+test("elapsed deadline wins when a blocking fetch settles before timers run", async () => {
+  for (const outcome of ["response", "error"] as const) {
+    let signal: AbortSignal | undefined;
+    let discarded = 0;
+    const report = await checkPaymentChallenge(
+      { ...options, timeoutMs: 5 },
+      async (_url, init) => {
+        signal = init.signal!;
+        // Simulate synchronous work that prevents the deadline timer firing.
+        Bun.sleepSync(15);
+        if (outcome === "error") throw new Error("late error");
+        return new Response(
+          new ReadableStream({
+            cancel() {
+              discarded++;
+            },
+          }),
+        );
+      },
+    );
+    expect(report.code).toBe("timeout");
+    expect(report.status).toBeUndefined();
+    expect(signal!.aborted).toBe(true);
+    expect(discarded).toBe(outcome === "response" ? 1 : 0);
+  }
+});

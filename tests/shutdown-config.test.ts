@@ -36,8 +36,14 @@ describe("Graceful Shutdown Configuration", () => {
     expect(() => testConfig({ SHUTDOWN_TIMEOUT_MS: "5000.5" })).toThrow(
       /SHUTDOWN_TIMEOUT_MS must be an integer between 1 and 60000/,
     );
-    expect(() => testConfig({ SHUTDOWN_TIMEOUT_MS: " 5000 " })).toThrow(
+    expect(() => testConfig({ SHUTDOWN_TIMEOUT_MS: "5 000" })).toThrow(
       /SHUTDOWN_TIMEOUT_MS must be an integer between 1 and 60000/,
     );
+  });
+
+  test("trims surrounding whitespace before validating an integer timeout", () => {
+    expect(
+      testConfig({ SHUTDOWN_TIMEOUT_MS: " 5000 " }).shutdownTimeoutMs,
+    ).toBe(5000);
   });
 });
