@@ -44,6 +44,28 @@ function matchesSimulatedSettlement(receipt: string | null): boolean {
   }
 }
 
+function matchesRefusedSettlement(
+  receipt: string | null,
+  network: string,
+  payer: string,
+): boolean {
+  if (!receipt) return false;
+  try {
+    const settlement = JSON.parse(Buffer.from(receipt, "base64").toString());
+    return (
+      settlement !== null &&
+      typeof settlement === "object" &&
+      !Array.isArray(settlement) &&
+      settlement.success === false &&
+      settlement.transaction === "" &&
+      settlement.network === network &&
+      settlement.payer === payer
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Local synthetic fixtures only. No cryptographic verification or chain calls. */
 export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport> {
   const retries: DeliveryAcceptanceReport["retries"] = [];
@@ -129,7 +151,12 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
       } catch {
         /* best effort */
       }
-      if (response.status !== 402 || !encoded || events.length) {
+      if (
+        response.status !== 402 ||
+        !encoded ||
+        events.length ||
+        response.headers.has("payment-response")
+      ) {
         status = response.status;
         throw new Error("Invalid initial challenge");
       }
@@ -197,8 +224,15 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
             hasNoStore(response.headers.get("cache-control"));
         } else {
           ok &&= !body.includes("synthetic-protected-content");
-          if (name === "upstream_failure")
+          if (name === "settlement_refused") {
+            ok &&= matchesRefusedSettlement(
+              response.headers.get("payment-response"),
+              config.chain.network,
+              payer,
+            );
+          } else {
             ok &&= !response.headers.has("payment-response");
+          }
         }
         if (
           name === "success" ||
@@ -216,6 +250,7 @@ export async function runDeliveryAcceptance(): Promise<DeliveryAcceptanceReport>
               return (
                 retry.status === 402 &&
                 !retryBody.includes("synthetic-protected-content") &&
+                !retry.headers.has("payment-response") &&
                 !retry.headers.has("idempotent-replayed") &&
                 JSON.stringify(events) === JSON.stringify(before)
               );
