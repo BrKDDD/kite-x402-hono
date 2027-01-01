@@ -17,7 +17,8 @@ export interface CircuitBreakerConfig {
 }
 
 export class RpcCircuitBreakerManager {
-  private endpoints: RpcEndpoint[];
+  private readonly endpoints: RpcEndpoint[];
+  private readonly byUrl = new Map<string, RpcEndpoint>();
   private currentIndex: number = 0;
   private readonly config: CircuitBreakerConfig;
 
@@ -26,15 +27,19 @@ export class RpcCircuitBreakerManager {
       throw new Error("RPC endpoints must be an array of nonempty strings");
     if (urls.length === 0) throw new Error("At least one RPC URL is required");
     // 记录成败以 URL 为键；重复配置必须共用同一熔断状态，不能留下健康影子。
-    const endpoints = [...new Set(urls)];
-    if (endpoints.some((url) => typeof url !== "string" || !url.trim()))
-      throw new Error("RPC endpoints must be nonempty strings");
-    this.endpoints = endpoints.map((url) => ({
-      url,
-      failureCount: 0,
-      lastFailureTime: 0,
-      isHealthy: true,
-    }));
+    for (const url of urls) {
+      if (typeof url !== "string" || !url.trim())
+        throw new Error("RPC endpoints must be nonempty strings");
+      if (this.byUrl.has(url)) continue;
+      this.byUrl.set(url, {
+        url,
+        failureCount: 0,
+        lastFailureTime: 0,
+        isHealthy: true,
+      });
+    }
+    // Scan in first-seen order and record outcomes on the same circuit objects.
+    this.endpoints = [...this.byUrl.values()];
     this.config = {
       failureThreshold: config?.failureThreshold ?? 3,
       cooldownPeriodMs: config?.cooldownPeriodMs ?? 30000,
@@ -73,7 +78,7 @@ export class RpcCircuitBreakerManager {
   }
 
   public recordSuccess(url: string): void {
-    const ep = this.endpoints.find((e) => e.url === url);
+    const ep = this.byUrl.get(url);
     if (ep) {
       ep.failureCount = 0;
       ep.isHealthy = true;
@@ -81,7 +86,7 @@ export class RpcCircuitBreakerManager {
   }
 
   public recordFailure(url: string, now: number = Date.now()): void {
-    const ep = this.endpoints.find((e) => e.url === url);
+    const ep = this.byUrl.get(url);
     if (!ep) return;
 
     if (!Number.isFinite(now)) throw new Error("Invalid circuit breaker clock");
