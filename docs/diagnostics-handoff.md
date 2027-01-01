@@ -115,13 +115,12 @@ version and integrity when publishing a release.
 
 ### Consumer dependency audit / 安装端依赖审计
 
-The repository's npm overrides only apply at the project root. Compare the default
-installation above with a temporary application using the repository overrides.
-The script leaves the original installation unchanged and runs simulated acceptance
-in the temporary application. Use an npm registry with audit support.
+Audit the default installation above using an npm registry with audit support.
+The script preserves its lockfile. If the repository declares npm overrides,
+it also checks a temporary application with those root overrides.
 
-npm 只应用根项目的依赖覆盖配置。以下命令保留上面的默认安装，另建临时应用验证仓库的覆盖配置并运行模拟验收。
-请使用支持依赖审计的 npm 注册表。
+请使用支持依赖审计的 npm 注册表。以下命令审计上面的默认安装，保留其锁文件。
+仅当仓库声明了依赖覆盖规则时，脚本才会另建临时应用验证这些规则。
 
 ```sh
 (
@@ -130,13 +129,12 @@ npm 只应用根项目的依赖覆盖配置。以下命令保留上面的默认�
 )
 ```
 
-CI archives `reports/consumer-audit.json`. A high or critical finding in the
-configured application fails CI. A finding at either severity in the default
-installation sets `plainReleaseBlocked` and emits a warning. Hold publication
-while that flag is true, even if the configured application passes.
+CI archives `reports/consumer-audit.json`. A high or critical finding in either
+installation fails CI. The default installation sets `plainReleaseBlocked`
+when it fails this rule. Without overrides, `configured` is `null`.
 
-CI 将结果存入 `reports/consumer-audit.json`。配置覆盖后仍有高危或严重告警会使 CI 失败。
-默认安装出现这两类告警时，脚本会发出警告并将 `plainReleaseBlocked` 设为真。此时应暂停发布，即使配置覆盖的应用通过了验证。
+CI 将结果存入 `reports/consumer-audit.json`。任一安装出现高危或严重告警都会使 CI 失败。
+默认安装触发该规则时，`plainReleaseBlocked` 为真。无覆盖规则时，`configured` 为 `null`。
 
 ## Contribution provenance / 贡献归属
 

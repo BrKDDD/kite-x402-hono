@@ -57,3 +57,26 @@ test("first occurrence order, exact URL identity and caller input remain unchang
   expect(manager.getStatus().map((x) => x.url)).toEqual([b, a, a + "/"]);
   expect(() => new RpcCircuitBreakerManager([])).toThrow();
 });
+
+test("outcomes in a large pool update the same circuits used for failover", () => {
+  const urls = Array.from({ length: 256 }, (_, i) => `${a}/${i}`);
+  const manager = new RpcCircuitBreakerManager([...urls, ...urls], {
+    failureThreshold: 1,
+    cooldownPeriodMs: 50,
+  });
+  for (const url of urls) manager.recordFailure(url, 100);
+  expect(() => manager.getActiveEndpoint(150)).toThrow(
+    "All RPC circuits are open",
+  );
+  manager.recordSuccess(urls.at(-1)!);
+  expect(manager.getActiveEndpoint(150)).toBe(urls.at(-1)!);
+  manager.recordSuccess(urls[127]!);
+  expect(manager.getActiveEndpoint(150)).toBe(urls[127]!);
+  expect(manager.getStatus()).toEqual(
+    urls.map((url, i) => {
+      const recovered = i === 127 || i === urls.length - 1;
+      return { url, isHealthy: recovered, failures: recovered ? 0 : 1 };
+    }),
+  );
+  expect(manager.getActiveEndpoint(151)).toBe(urls[0]!);
+});

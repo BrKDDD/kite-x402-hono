@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 // Run in the plain consumer after the smoke tests. Keep its lockfile intact.
 const [archive, output] = process.argv.slice(2);
-const { overrides } = JSON.parse(
+const { overrides = {} } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
 
@@ -45,53 +45,66 @@ function audit(cwd) {
   };
 }
 
-const plain = audit(process.cwd());
-const temp = mkdtempSync(join(tmpdir(), "kite-consumer-audit-"));
-try {
-  writeFileSync(
-    join(temp, "package.json"),
-    JSON.stringify({ private: true, overrides }),
-  );
-  execFileSync(
-    "npm",
-    [
-      "install",
-      "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      resolve(archive),
-    ],
-    {
-      cwd: temp,
-      stdio: "inherit",
-    },
-  );
-  const configured = audit(temp);
-  const blocksRelease = ({ vulnerabilities: v }) =>
-    v.high > 0 || v.critical > 0;
-  const evidence = {
-    plain,
-    configured,
-    overrides,
-    plainReleaseBlocked: blocksRelease(plain),
-  };
-  writeFileSync(output, JSON.stringify(evidence, null, 2) + "\n");
-  if (evidence.plainReleaseBlocked)
-    console.warn(
-      "::warning::Default npm install has high or critical findings. Hold publication and review the consumer audit.",
+function auditConfiguredConsumer() {
+  // npm ignores a library's overrides. Only install a second copy when
+  // the repository actually has a distinct root policy to exercise.
+  if (Object.keys(overrides).length === 0) return null;
+  const temp = mkdtempSync(join(tmpdir(), "kite-consumer-audit-"));
+  try {
+    writeFileSync(
+      join(temp, "package.json"),
+      JSON.stringify({ private: true, overrides }),
     );
-  if (blocksRelease(configured))
-    throw new Error(
-      "Configured consumer has high or critical production findings",
+    execFileSync(
+      "npm",
+      [
+        "install",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        resolve(archive),
+      ],
+      {
+        cwd: temp,
+        stdio: "inherit",
+      },
     );
-  execFileSync(
-    "bun",
-    ["node_modules/kite-x402-hono/dist/acceptance-report.js", "--json"],
-    {
-      cwd: temp,
-      timeout: 30000,
-    },
-  );
-} finally {
-  rmSync(temp, { recursive: true, force: true });
+    const configured = audit(temp);
+    if (blocksRelease(configured)) return configured;
+    execFileSync(
+      "bun",
+      ["node_modules/kite-x402-hono/dist/acceptance-report.js", "--json"],
+      {
+        cwd: temp,
+        timeout: 30000,
+      },
+    );
+    return configured;
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
+
+function blocksRelease({ vulnerabilities: v }) {
+  return v.high > 0 || v.critical > 0;
+}
+
+const plain = audit(process.cwd());
+const configured = auditConfiguredConsumer();
+const plainReleaseBlocked = blocksRelease(plain);
+writeFileSync(
+  output,
+  JSON.stringify(
+    { plain, configured, overrides, plainReleaseBlocked },
+    null,
+    2,
+  ) + "\n",
+);
+if (plainReleaseBlocked)
+  throw new Error(
+    "Default npm install has high or critical production findings",
+  );
+if (configured && blocksRelease(configured))
+  throw new Error(
+    "Configured consumer has high or critical production findings",
+  );

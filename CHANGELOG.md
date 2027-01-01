@@ -2,7 +2,8 @@
 
 ## 0.9.0
 
-- Update Hono and apply a temporary root override for ws. Record separate production audits for plain and configured npm consumers. See SECURITY.md for application setup.
+- Update Hono and lock viem to 2.58.19, which uses ws 8.23.4 without an override. Fail CI on high or critical findings in the default npm installation.
+- Verify failed delivery receipts in simulated acceptance and index RPC circuit outcomes by URL.
 - Reject malformed Unicode response content, invalid compression media types and raw backslashes in payment challenge paths.
 - Expose numeric latency counts to strict TypeScript consumers. Compile and run a clean consumer against the packed declarations and both Kite networks' price conversions.
 - Reject non-string EVM addresses and idempotency keys, malformed CORS allowlists and malformed HTTP(S) challenge targets.

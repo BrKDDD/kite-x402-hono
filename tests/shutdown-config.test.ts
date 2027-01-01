@@ -31,4 +31,19 @@ describe("Graceful Shutdown Configuration", () => {
       /SHUTDOWN_TIMEOUT_MS must be an integer between 1 and 60000/,
     );
   });
+
+  test("rejects non-integer shutdown timeouts", () => {
+    expect(() => testConfig({ SHUTDOWN_TIMEOUT_MS: "5000.5" })).toThrow(
+      /SHUTDOWN_TIMEOUT_MS must be an integer between 1 and 60000/,
+    );
+    expect(() => testConfig({ SHUTDOWN_TIMEOUT_MS: "5 000" })).toThrow(
+      /SHUTDOWN_TIMEOUT_MS must be an integer between 1 and 60000/,
+    );
+  });
+
+  test("trims surrounding whitespace before validating an integer timeout", () => {
+    expect(
+      testConfig({ SHUTDOWN_TIMEOUT_MS: " 5000 " }).shutdownTimeoutMs,
+    ).toBe(5000);
+  });
 });
