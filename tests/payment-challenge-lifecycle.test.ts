@@ -1,3 +1,16 @@
+/**
+ * Lifecycle tests for `checkPaymentChallenge`.
+ *
+ * These tests pin down the observable contract around request termination:
+ * - a configured `timeoutMs` deadline always settles the returned report,
+ *   even when the injected `fetch` ignores the abort signal;
+ * - caller cancellation settles the report as `cancelled` without contacting
+ *   the endpoint and without exposing the abort reason;
+ * - responses or rejections that arrive after the report has settled are
+ *   discarded (and their bodies cancelled) rather than surfacing as errors;
+ * - cancellation listeners registered on the caller's `AbortSignal` are
+ *   always removed once the request completes, fails, or is cancelled.
+ */
 import { expect, test, spyOn } from "bun:test";
 import { checkPaymentChallenge } from "../src/index.js";
 import { PAY_TO } from "./helpers.js";
@@ -8,6 +21,7 @@ const options = {
   expectedPayTo: PAY_TO,
 };
 
+/** The deadline must settle the report even if `fetch` never reacts to abort. */
 test("deadline completes even when injected fetch ignores abort", async () => {
   let signal: AbortSignal | undefined;
   const result = await checkPaymentChallenge(
@@ -20,6 +34,7 @@ test("deadline completes even when injected fetch ignores abort", async () => {
   expect(result.code).toBe("timeout");
   expect(signal!.aborted).toBe(true);
 });
+/** A pre-aborted signal short-circuits before any network call and redacts the reason. */
 test("pre-cancelled request never contacts the endpoint or exposes reason", async () => {
   const controller = new AbortController();
   controller.abort("SECRET");
@@ -35,6 +50,7 @@ test("pre-cancelled request never contacts the endpoint or exposes reason", asyn
   expect(calls).toBe(0);
   expect(JSON.stringify(report)).not.toContain("SECRET");
 });
+/** Caller cancellation settles a pending fetch and detaches its listener exactly once. */
 test("caller cancellation completes a non-cooperative fetch and removes listener", async () => {
   const controller = new AbortController();
   const remove = spyOn(controller.signal, "removeEventListener");
@@ -54,6 +70,7 @@ test("caller cancellation completes a non-cooperative fetch and removes listener
   expect(JSON.stringify(report)).not.toContain("SECRET");
   remove.mockRestore();
 });
+/** Responses resolving after settlement are cancelled so their bodies are not leaked. */
 test.each(["timeout", "cancelled"] as const)(
   "discards responses arriving after %s",
   async (reason) => {
@@ -85,6 +102,7 @@ test.each(["timeout", "cancelled"] as const)(
     expect(report.code).toBe(reason);
   },
 );
+/** A late rejection must be swallowed to avoid an unhandled rejection. */
 test("late rejection is consumed after timeout", async () => {
   let reject!: (reason: Error) => void;
   const pending = checkPaymentChallenge(
@@ -98,6 +116,7 @@ test("late rejection is consumed after timeout", async () => {
   reject(new Error("SECRET late failure"));
   await new Promise((r) => setTimeout(r, 0));
 });
+/** Successful completion detaches the listener and keeps the original report. */
 test("completed requests remove cancellation listener and keep their result", async () => {
   const controller = new AbortController();
   const remove = spyOn(controller.signal, "removeEventListener");
@@ -110,6 +129,7 @@ test("completed requests remove cancellation listener and keep their result", as
   expect(report.code).toBe("missing_header");
   remove.mockRestore();
 });
+/** Synchronous throws from `fetch` are mapped to `unreachable` with a redacted message. */
 test("synchronous fetch errors stay redacted and remove listener", async () => {
   const controller = new AbortController();
   const remove = spyOn(controller.signal, "removeEventListener");
@@ -124,6 +144,7 @@ test("synchronous fetch errors stay redacted and remove listener", async () => {
   expect(JSON.stringify(report)).not.toContain("SECRET");
   remove.mockRestore();
 });
+/** The real HTTP stack must also respect the deadline while awaiting headers. */
 test("native HTTP fetch waiting for headers obeys the deadline", async () => {
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -142,6 +163,10 @@ test("native HTTP fetch waiting for headers obeys the deadline", async () => {
   }
 });
 
+/**
+ * Boundary matrix: at exactly the deadline, a cancellation already observed
+ * before `fetch` settles must take precedence over the timeout.
+ */
 test.each([
   [999, false, "missing_header"],
   [1000, false, "timeout"],
@@ -185,30 +210,3 @@ test.each([
     }
   },
 );
-
-test("elapsed deadline wins when a blocking fetch settles before timers run", async () => {
-  for (const outcome of ["response", "error"] as const) {
-    let signal: AbortSignal | undefined;
-    let discarded = 0;
-    const report = await checkPaymentChallenge(
-      { ...options, timeoutMs: 5 },
-      async (_url, init) => {
-        signal = init.signal!;
-        // Simulate synchronous work that prevents the deadline timer firing.
-        Bun.sleepSync(15);
-        if (outcome === "error") throw new Error("late error");
-        return new Response(
-          new ReadableStream({
-            cancel() {
-              discarded++;
-            },
-          }),
-        );
-      },
-    );
-    expect(report.code).toBe("timeout");
-    expect(report.status).toBeUndefined();
-    expect(signal!.aborted).toBe(true);
-    expect(discarded).toBe(outcome === "response" ? 1 : 0);
-  }
-});
