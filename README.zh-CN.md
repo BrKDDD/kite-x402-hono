@@ -341,6 +341,8 @@ bun dist/cli.js --probe-service http://127.0.0.1:8080 --network testnet --check-
 bun dist/cli.js --probe-service https://your-gateway.example --network mainnet --json
 ```
 
+在 `--check-config`、`--probe-service` 或 `--check-challenge` 后添加 `--output report.json`，可将诊断报告保存到新的 UTF-8 文件，而不输出到标准输出；结合 `--json` 可保存 JSON。不会覆盖已有文件、目录或符号链接，父目录必须已存在。诊断报告保存成功时保留原有退出码，保存失败时退出码为 1。
+
 滚动更新时，可加 `--check-price-consistency`，或在库中设置 `checkPriceConsistency: true`。探测器会把健康和就绪接口提供的价格换算为代币最小单位，与服务发现接口的金额核对。价格格式无效或金额不一致时，对应接口报告 `invalid_response`，命令退出码为 1。该检查默认关闭，允许健康和就绪接口省略价格。
 
 此功能发布到 npm 前请使用源码或构建后的命令。该客户端模式不需要 PAY_TO、UPSTREAM_URL；必须明确指定预期网络，支持主网/测试网、链 ID 和 CAIP-2，不可与 `--check-config` 同用。三个检查均通过退出码为 0；检查失败或参数非法为 1。
