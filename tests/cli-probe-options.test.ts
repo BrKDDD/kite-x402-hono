@@ -180,7 +180,8 @@ test("price comparison cannot start the gateway or run another diagnostic", asyn
     expect(result.stderr).toBe("");
     expect(JSON.parse(result.stdout)).toEqual({
       ok: false,
-      error: "--check-price-consistency requires --probe-service.",
+      error:
+        "--check-price-consistency requires --probe-service or --probe-services-file.",
     });
   }
   expect((await runCli(["--help"])).stdout).toContain(

@@ -101,7 +101,8 @@ test("CLI reports invalid, missing and repeated deadlines and rejects the flag i
       exit: 1,
       report: {
         ok: false,
-        error: "--timeout-ms requires --probe-service or --check-challenge.",
+        error:
+          "--timeout-ms requires --probe-service, --probe-services-file or --check-challenge.",
       },
     },
   );

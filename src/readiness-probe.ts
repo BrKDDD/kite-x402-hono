@@ -66,7 +66,11 @@ export class ReadinessProbe {
   constructor(options: ReadinessProbeOptions = {}) {
     const cacheTtlMs = options.cacheTtlMs ?? 5_000;
     const timeoutMs = options.timeoutMs ?? 3_000;
-    if (!Number.isFinite(cacheTtlMs) || cacheTtlMs <= 0 || !isValidTimeout(timeoutMs))
+    if (
+      !Number.isFinite(cacheTtlMs) ||
+      cacheTtlMs <= 0 ||
+      !isValidTimeout(timeoutMs)
+    )
       throw new Error("Invalid probe limits");
     this.cacheTtlMs = cacheTtlMs;
     this.defaultTimeoutMs = timeoutMs;

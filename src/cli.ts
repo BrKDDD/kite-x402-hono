@@ -59,7 +59,7 @@ if (!unsupportedArgument && args.includes("--output")) {
       (!hasProbe && !hasChallenge && !args.includes("--check-config"))
     )
       throw new Error(
-        "--output requires --check-config, --probe-service or --check-challenge.",
+        "--output requires --check-config, --probe-service, --probe-services-file or --check-challenge.",
       );
     const at = args.indexOf("--output");
     if (args.lastIndexOf("--output") !== at)
@@ -80,15 +80,14 @@ if (!unsupportedArgument && args.includes("--output")) {
 
 class DiagnosticOutputError extends Error {}
 
-async function emitDiagnostic(content: string): Promise<boolean> {
+async function emitDiagnostic(content: string): Promise<void> {
   if (outputPath === undefined) {
     console.log(content);
-    return true;
+    return;
   }
   try {
     const { writeDiagnosticOutput } = await import("./cli-output-file.js");
     await writeDiagnosticOutput(outputPath, content);
-    return true;
   } catch (error) {
     throw new DiagnosticOutputError(
       error instanceof Error
@@ -144,7 +143,8 @@ if (unsupportedArgument) {
     "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--fail-on-warning: exit 2 when a valid --check-config report has warnings\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--probe-services-file PATH --network NETWORK: check up to 20 gateway origins from a UTF-8 file, one per line\n--check-price-consistency: compare advertised prices during --probe-service or --probe-services-file\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--timeout-ms MS: deadline for --probe-service, --probe-services-file or --check-challenge (1–300000; default 5000)\n--json: machine-readable diagnostic report\n--output PATH: save a diagnostic report to a new file; existing files are never overwritten\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, SERVICE_DESCRIPTION, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS, MAINTENANCE_MODE, RATE_LIMIT_RPS, RATE_LIMIT_BURST, FIREWALL_ALLOWLIST, FIREWALL_BLOCKLIST, TRUST_PROXY_HEADERS, TRUSTED_PROXY_CIDRS, LOG_FORMAT, LOG_ENABLED\nPAY_TO and UPSTREAM_URL are required to start the gateway or pass --check-config. Run --check-config without them to report missing settings.\n--probe-service, --probe-services-file and --check-challenge need no merchant configuration. --check-challenge still requires --pay-to.\nSee README.md for configuration and examples.",
   );
 } else if (checkPriceConsistency && !hasProbe) {
-  const error = "--check-price-consistency requires --probe-service.";
+  const error =
+    "--check-price-consistency requires --probe-service or --probe-services-file.";
   if (args.includes("--json"))
     console.log(JSON.stringify({ ok: false, error }));
   else console.error(error);
@@ -165,8 +165,8 @@ if (unsupportedArgument) {
   const error = hasChallengeOption
     ? "--amount, --pay-to, --method and --body-file require --check-challenge."
     : hasTimeout
-      ? "--timeout-ms requires --probe-service or --check-challenge."
-      : "--network requires --probe-service or --check-challenge.";
+      ? "--timeout-ms requires --probe-service, --probe-services-file or --check-challenge."
+      : "--network requires --probe-service, --probe-services-file or --check-challenge.";
   if (args.includes("--json"))
     console.log(JSON.stringify({ ok: false, error }));
   else console.error(error);
@@ -209,7 +209,7 @@ if (unsupportedArgument) {
       checkPriceConsistency,
       ...timeout,
     });
-    console.log(
+    await emitDiagnostic(
       args.includes("--json")
         ? JSON.stringify(report)
         : formatBatchProbe(report),
@@ -365,7 +365,7 @@ if (unsupportedArgument) {
     JSON.stringify({
       ok: false,
       error:
-        "--json requires --check-config, --probe-service or --check-challenge",
+        "--json requires --check-config, --probe-service, --probe-services-file or --check-challenge",
     }),
   );
   process.exitCode = 1;

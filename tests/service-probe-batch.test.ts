@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -307,6 +307,22 @@ test("CLI combines local gateway diagnostics and sets exit status", async () => 
     const text = await runCli(args);
     expect(text.code).toBe(1);
     expect(text.stdout).toContain("1 of 2 gateways passed");
+
+    const save = [...args, "--json", "--output", "batch.json"];
+    expect(await runCli(save)).toEqual({ code: 1, stdout: "", stderr: "" });
+    const saved = readFileSync(join(dir, "batch.json"), "utf8");
+    expect(JSON.parse(saved)).toMatchObject({
+      ok: false,
+      passed: 1,
+      failed: 1,
+      results: [{ origin: first.url.origin }, { origin: second.url.origin }],
+    });
+    const calls = requests.length;
+    const duplicate = await runCli(save);
+    expect(duplicate.code).toBe(1);
+    expect(JSON.parse(duplicate.stdout).error).toContain("already exists");
+    expect(requests).toHaveLength(calls);
+    expect(readFileSync(join(dir, "batch.json"), "utf8")).toBe(saved);
 
     mode = "healthy";
     const success = await runCli([

@@ -21,7 +21,13 @@ test("constructor rejects sub-integer and unsafe TTL values", () => {
 });
 
 test("constructor rejects non-positive and non-integer capacity values", () => {
-  for (const invalidCapacity of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+  for (const invalidCapacity of [
+    0,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+  ]) {
     expect(() => new PaymentAuthCache(100, invalidCapacity)).toThrow("Invalid");
   }
 });
