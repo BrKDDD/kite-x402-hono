@@ -22,6 +22,7 @@ const valueOptions = new Set([
   "--method",
   "--body-file",
   "--timeout-ms",
+  "--output",
 ]);
 const hasChallenge = args.includes("--check-challenge");
 const hasBatchProbe = args.includes("--probe-services-file");
@@ -48,6 +49,55 @@ for (let index = 0; index < args.length; index++) {
   break;
 }
 
+let outputPath: string | undefined;
+let outputError: string | undefined;
+if (!unsupportedArgument && args.includes("--output")) {
+  try {
+    if (
+      args.includes("--help") ||
+      args.includes("--version") ||
+      (!hasProbe && !hasChallenge && !args.includes("--check-config"))
+    )
+      throw new Error(
+        "--output requires --check-config, --probe-service or --check-challenge.",
+      );
+    const at = args.indexOf("--output");
+    if (args.lastIndexOf("--output") !== at)
+      throw new Error("--output must not be repeated.");
+    const path = args[at + 1];
+    if (!path || path.startsWith("--"))
+      throw new Error("Supply a file path for --output.");
+    const { checkDiagnosticOutput } = await import("./cli-output-file.js");
+    await checkDiagnosticOutput(path);
+    outputPath = path;
+  } catch (error) {
+    outputError =
+      error instanceof Error
+        ? error.message
+        : "Could not prepare the --output file.";
+  }
+}
+
+class DiagnosticOutputError extends Error {}
+
+async function emitDiagnostic(content: string): Promise<boolean> {
+  if (outputPath === undefined) {
+    console.log(content);
+    return true;
+  }
+  try {
+    const { writeDiagnosticOutput } = await import("./cli-output-file.js");
+    await writeDiagnosticOutput(outputPath, content);
+    return true;
+  } catch (error) {
+    throw new DiagnosticOutputError(
+      error instanceof Error
+        ? error.message
+        : "Could not write the --output file.",
+    );
+  }
+}
+
 function diagnosticTimeout(input: string | undefined): { timeoutMs?: number } {
   if (input === undefined) return {};
   const timeoutMs = Number(input);
@@ -64,6 +114,11 @@ if (unsupportedArgument) {
   if (args.includes("--json"))
     console.log(JSON.stringify({ ok: false, error }));
   else console.error(error);
+  process.exitCode = 1;
+} else if (outputError !== undefined) {
+  if (args.includes("--json"))
+    console.log(JSON.stringify({ ok: false, error: outputError }));
+  else console.error(outputError);
   process.exitCode = 1;
 } else if (args.includes("--version")) {
   try {
@@ -86,7 +141,7 @@ if (unsupportedArgument) {
   }
 } else if (process.argv.includes("--help")) {
   console.log(
-    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--fail-on-warning: exit 2 when a valid --check-config report has warnings\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--probe-services-file PATH --network NETWORK: check up to 20 gateway origins from a UTF-8 file, one per line\n--check-price-consistency: compare advertised prices during --probe-service or --probe-services-file\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--timeout-ms MS: deadline for --probe-service, --probe-services-file or --check-challenge (1–300000; default 5000)\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, SERVICE_DESCRIPTION, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS, MAINTENANCE_MODE, RATE_LIMIT_RPS, RATE_LIMIT_BURST, FIREWALL_ALLOWLIST, FIREWALL_BLOCKLIST, TRUST_PROXY_HEADERS, TRUSTED_PROXY_CIDRS, LOG_FORMAT, LOG_ENABLED\nPAY_TO and UPSTREAM_URL are required to start the gateway or pass --check-config. Run --check-config without them to report missing settings.\n--probe-service, --probe-services-file and --check-challenge need no merchant configuration. --check-challenge still requires --pay-to.\nSee README.md for configuration and examples.",
+    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--fail-on-warning: exit 2 when a valid --check-config report has warnings\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--probe-services-file PATH --network NETWORK: check up to 20 gateway origins from a UTF-8 file, one per line\n--check-price-consistency: compare advertised prices during --probe-service or --probe-services-file\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--timeout-ms MS: deadline for --probe-service, --probe-services-file or --check-challenge (1–300000; default 5000)\n--json: machine-readable diagnostic report\n--output PATH: save a diagnostic report to a new file; existing files are never overwritten\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, SERVICE_DESCRIPTION, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS, MAINTENANCE_MODE, RATE_LIMIT_RPS, RATE_LIMIT_BURST, FIREWALL_ALLOWLIST, FIREWALL_BLOCKLIST, TRUST_PROXY_HEADERS, TRUSTED_PROXY_CIDRS, LOG_FORMAT, LOG_ENABLED\nPAY_TO and UPSTREAM_URL are required to start the gateway or pass --check-config. Run --check-config without them to report missing settings.\n--probe-service, --probe-services-file and --check-challenge need no merchant configuration. --check-challenge still requires --pay-to.\nSee README.md for configuration and examples.",
   );
 } else if (checkPriceConsistency && !hasProbe) {
   const error = "--check-price-consistency requires --probe-service.";
@@ -215,7 +270,7 @@ if (unsupportedArgument) {
       expectedPayTo,
       ...timeout,
     });
-    console.log(
+    await emitDiagnostic(
       args.includes("--json")
         ? JSON.stringify(report)
         : formatPaymentChallenge(report),
@@ -264,7 +319,7 @@ if (unsupportedArgument) {
       checkPriceConsistency,
       ...timeout,
     });
-    console.log(
+    await emitDiagnostic(
       args.includes("--json")
         ? JSON.stringify(report)
         : formatServiceProbe(report),
@@ -285,7 +340,7 @@ if (unsupportedArgument) {
       "./config-preflight.js"
     );
     const report = checkConfig();
-    console.log(
+    await emitDiagnostic(
       args.includes("--json")
         ? JSON.stringify(report)
         : formatConfigPreflight(report),
@@ -295,8 +350,11 @@ if (unsupportedArgument) {
       : args.includes("--fail-on-warning") && report.warnings.length > 0
         ? 2
         : 0;
-  } catch {
-    const error = "Configuration check could not be completed.";
+  } catch (cause) {
+    const error =
+      cause instanceof DiagnosticOutputError
+        ? cause.message
+        : "Configuration check could not be completed.";
     if (args.includes("--json"))
       console.log(JSON.stringify({ ok: false, error }));
     else console.error(error);
