@@ -87,16 +87,8 @@ export function formatLogEntry(
     ? String(status)
     : `\x1b[${color}m${status}\x1b[0m`;
 
-  const clean = (value: string) =>
-    Array.from(value, (ch) => {
-      const code = ch.charCodeAt(0);
-      return code < 32 ||
-        (code >= 127 && code <= 159) ||
-        code === 0x2028 ||
-        code === 0x2029
-        ? "?"
-        : ch;
-    }).join("");
+  // Cc covers C0, DEL and C1. Keep both Unicode line separators single-line too.
+  const clean = (value: string) => value.replace(/[\p{Cc}\u2028\u2029]/gu, "?");
   const ipStr = clientIp ? ` (${clean(clientIp)})` : "";
   return `[${clean(entry.timestamp)}] ${statusStr} ${clean(entry.method)} ${clean(entry.path)} - ${entry.durationMs.toFixed(2)}ms${ipStr} [${clean(entry.requestId)}]`;
 }
