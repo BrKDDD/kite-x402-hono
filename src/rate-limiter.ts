@@ -89,6 +89,20 @@ export class AdaptiveRateLimiter {
           limit: this.capacity,
           resetInSec: 1,
         };
+      // A request larger than the entire bucket can never be admitted.
+      // Do not retain a full bucket for this new client: distinct clients
+      // making impossible requests would otherwise exhaust capacity.
+      if (tokensToConsume > this.capacity) {
+        const resetInSec = Math.ceil(
+          (tokensToConsume - this.capacity) / this.refillRatePerSec,
+        );
+        return {
+          allowed: false,
+          remaining: 0,
+          limit: this.capacity,
+          resetInSec: Math.max(1, resetInSec),
+        };
+      }
       bucket = {
         tokens: this.capacity,
         lastRefillMs: nowMs,
