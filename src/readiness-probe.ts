@@ -4,6 +4,17 @@
  * latency measurement, and health aggregation to prevent probe stampedes.
  */
 
+/** Maximum delay accepted by setTimeout before it overflows to an immediate timeout. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/**
+ * A timeout is valid when it is finite, positive, and safe to hand to setTimeout.
+ * Cache TTLs are compared as plain time deltas, so only request deadlines need the upper bound.
+ */
+function isValidTimeout(ms: number): boolean {
+  return Number.isFinite(ms) && ms > 0 && ms <= MAX_TIMER_DELAY_MS;
+}
+
 export interface ProbeTarget {
   name: string;
   url: string;
@@ -33,6 +44,16 @@ export interface ReadinessProbeOptions {
   timeoutMs?: number;
 }
 
+function discardBody(response: Response): void {
+  // A fetch adapter may throw while accessing or cancelling an unused body.
+  // Cleanup must not prevent GET fallback or replace an HTTP result.
+  try {
+    void response.body?.cancel()?.catch(() => {});
+  } catch {
+    // Best effort only.
+  }
+}
+
 export class ReadinessProbe {
   private inFlight: Promise<ReadinessSnapshot> | undefined;
   private lastSnapshot: ReadinessSnapshot | null = null;
@@ -43,21 +64,22 @@ export class ReadinessProbe {
   private targetRevision = 0;
 
   constructor(options: ReadinessProbeOptions = {}) {
-    const timeoutMs = options.timeoutMs ?? 3000;
-    for (const n of [options.cacheTtlMs ?? 5000, timeoutMs])
-      if (!Number.isFinite(n) || n <= 0)
-        throw new Error("Invalid probe limits");
-    // 缓存TTL仅做时间差比较；只有实际交给setTimeout的请求截止需要此上界。
-    if (timeoutMs > 2_147_483_647) throw new Error("Invalid probe limits");
-    this.cacheTtlMs = options.cacheTtlMs ?? 5_000;
+    const cacheTtlMs = options.cacheTtlMs ?? 5_000;
+    const timeoutMs = options.timeoutMs ?? 3_000;
+    if (
+      !Number.isFinite(cacheTtlMs) ||
+      cacheTtlMs <= 0 ||
+      !isValidTimeout(timeoutMs)
+    )
+      throw new Error("Invalid probe limits");
+    this.cacheTtlMs = cacheTtlMs;
     this.defaultTimeoutMs = timeoutMs;
   }
 
   addTarget(target: ProbeTarget): this {
     const snapshot = { ...target };
     const timeout = snapshot.timeoutMs ?? this.defaultTimeoutMs;
-    if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2_147_483_647)
-      throw new Error("Invalid target timeout");
+    if (!isValidTimeout(timeout)) throw new Error("Invalid target timeout");
     if (this.targets.some((existing) => existing.name === snapshot.name))
       throw new Error("Duplicate readiness target name");
     this.lastSnapshot = null;
@@ -87,10 +109,10 @@ export class ReadinessProbe {
         });
       let response = await request("HEAD");
       if ([405, 501].includes(response.status)) {
-        void response.body?.cancel().catch(() => {});
+        discardBody(response);
         response = await request("GET");
       }
-      void response.body?.cancel().catch(() => {});
+      discardBody(response);
       const latencyMs = performance.now() - start;
 
       // Status codes < 500 indicate the service is responsive (even 402/404 proves connectivity)

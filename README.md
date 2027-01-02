@@ -631,6 +631,30 @@ This tool reports what the gateway advertises; it does not call `/v1/*`, verify 
 
 During a rolling update, use `--check-price-consistency` or set `checkPriceConsistency: true` in the library. Each price supplied by health or readiness is compared with the discovery amount in atomic units. An invalid or different price produces `invalid_response` for that endpoint and CLI exit 1. Omitted prices remain optional. The comparison is off by default.
 
+To check several gateways on the same network in one run, put one origin per line in a UTF-8 text file:
+
+```text
+# Test gateways
+http://127.0.0.1:8080
+http://127.0.0.1:8081
+```
+
+```sh
+bun src/cli.ts --probe-services-file gateways.txt --network testnet --json
+```
+
+Blank lines and lines starting with `#` are ignored. The file can be at most 16384 bytes and contain 1 to 20 gateways. The whole file is validated before any request is sent; invalid or duplicate origins stop the command and report the line number. Up to three gateways are checked concurrently, and each uses the same diagnostics as `--probe-service`. `--timeout-ms` and `--check-price-consistency` apply to every gateway. The combined report follows the file order and includes each validated origin and its line number. A failed gateway does not stop the others. Exit status is 0 only when every gateway passes.
+
+### Save diagnostic reports to a new file
+
+Use `--output PATH` with `--check-config`, `--probe-service`, `--probe-services-file` or `--check-challenge` to save the report to a new UTF-8 file instead of printing it to standard output:
+
+```sh
+bun src/cli.ts --probe-service http://127.0.0.1:8080 --network testnet --json --output probe.json
+```
+
+The file contains the same text or `--json` report that the command would otherwise print. Failed diagnostic reports and configuration warnings are saved too, and the command keeps its usual exit code. The file is created exclusively and, on POSIX systems, is readable and writable only by its owner. Existing files, directories and symbolic links are never overwritten, including a file created by another process while the diagnostic is running. The parent directory must already exist. Invalid diagnostic arguments do not create a file. If the report cannot be saved, the command exits with 1.
+
 ### Optional deep-probe latency
 
 The optional `ReadinessProbe` class measures each target's `latencyMs` with

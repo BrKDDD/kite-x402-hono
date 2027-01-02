@@ -112,13 +112,8 @@ function validate(
   return "ok";
 }
 
-/** Read only the wrapper's three public endpoints, without credentials or redirects.
- * An operator-supplied target is required; do not expose this as an arbitrary-URL web endpoint.
- */
-export async function probeService(
-  options: ServiceProbeOptions,
-  fetchFn: FetchProbe = fetch,
-): Promise<ServiceProbeReport> {
+/** Validate probe options before sending requests. Shared by single and batch probes. */
+export function validateServiceProbe(options: ServiceProbeOptions) {
   const origin = options.origin.trim();
   let url: URL;
   try {
@@ -153,6 +148,18 @@ export async function probeService(
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000)
     throw new Error("Probe timeout must be 1–300000 milliseconds.");
   const checkPriceConsistency = options.checkPriceConsistency === true;
+  return { url, chain, timeoutMs, checkPriceConsistency };
+}
+
+/** Read only the wrapper's three public endpoints, without credentials or redirects.
+ * An operator-supplied target is required; do not expose this as an arbitrary-URL web endpoint.
+ */
+export async function probeService(
+  options: ServiceProbeOptions,
+  fetchFn: FetchProbe = fetch,
+): Promise<ServiceProbeReport> {
+  const { url, chain, timeoutMs, checkPriceConsistency } =
+    validateServiceProbe(options);
   const observations = await Promise.all(
     paths.map(async (path) => {
       const controller = new AbortController();

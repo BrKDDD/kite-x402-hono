@@ -221,7 +221,7 @@ test("JSON without a diagnostic mode returns a machine-readable usage error with
   expect(JSON.parse(result.stdout)).toEqual({
     ok: false,
     error:
-      "--json requires --check-config, --probe-service or --check-challenge",
+      "--json requires --check-config, --probe-service, --probe-services-file or --check-challenge",
   });
   expect(result.stderr).toBe("");
 });
