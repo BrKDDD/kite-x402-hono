@@ -14,6 +14,7 @@ const switches = new Set([
 ]);
 const valueOptions = new Set([
   "--probe-service",
+  "--probe-services-file",
   "--check-challenge",
   "--network",
   "--amount",
@@ -23,7 +24,8 @@ const valueOptions = new Set([
   "--timeout-ms",
 ]);
 const hasChallenge = args.includes("--check-challenge");
-const hasProbe = args.includes("--probe-service");
+const hasBatchProbe = args.includes("--probe-services-file");
+const hasProbe = args.includes("--probe-service") || hasBatchProbe;
 const checkPriceConsistency = args.includes("--check-price-consistency");
 const hasTimeout = args.includes("--timeout-ms");
 const hasChallengeOption = [
@@ -84,7 +86,7 @@ if (unsupportedArgument) {
   }
 } else if (process.argv.includes("--help")) {
   console.log(
-    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--fail-on-warning: exit 2 when a valid --check-config report has warnings\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--check-price-consistency: compare advertised prices during --probe-service\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--timeout-ms MS: deadline for --probe-service or --check-challenge (1–300000; default 5000)\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, SERVICE_DESCRIPTION, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS, MAINTENANCE_MODE, RATE_LIMIT_RPS, RATE_LIMIT_BURST, FIREWALL_ALLOWLIST, FIREWALL_BLOCKLIST, TRUST_PROXY_HEADERS, TRUSTED_PROXY_CIDRS, LOG_FORMAT, LOG_ENABLED\nPAY_TO and UPSTREAM_URL are required to start the gateway or pass --check-config. Run --check-config without them to report missing settings.\n--probe-service and --check-challenge need no merchant configuration. --check-challenge still requires --pay-to.\nSee README.md for configuration and examples.",
+    "Usage: kite-x402-hono [--check-config [--json]]\n--version: print the package version without starting the server\n--check-config: validate configuration offline without starting the server\n--fail-on-warning: exit 2 when a valid --check-config report has warnings\n--probe-service ORIGIN --network NETWORK: check public gateway diagnostics\n--probe-services-file PATH --network NETWORK: check up to 20 gateway origins from a UTF-8 file, one per line\n--check-price-consistency: compare advertised prices during --probe-service or --probe-services-file\n--check-challenge URL --network NETWORK --amount ATOMIC --pay-to ADDRESS [--method GET|POST] [--body-file PATH]: inspect an unpaid 402 challenge\n--body-file: UTF-8 JSON regular file, max 16384 bytes; requires explicit POST\n--timeout-ms MS: deadline for --probe-service, --probe-services-file or --check-challenge (1–300000; default 5000)\n--json: machine-readable diagnostic report\nRequired: PAY_TO, UPSTREAM_URL\nOptional: KITE_NETWORK, PRICE_USD, SERVICE_DESCRIPTION, PORT, FACILITATOR_URL, UPSTREAM_AUTH_HEADER, UPSTREAM_AUTH_VALUE, UPSTREAM_TIMEOUT_MS, MAX_BODY_BYTES, MAX_CONCURRENT_REQUESTS, FACILITATOR_TIMEOUT_MS, CORS_ORIGIN, SHUTDOWN_TIMEOUT_MS, MAINTENANCE_MODE, RATE_LIMIT_RPS, RATE_LIMIT_BURST, FIREWALL_ALLOWLIST, FIREWALL_BLOCKLIST, TRUST_PROXY_HEADERS, TRUSTED_PROXY_CIDRS, LOG_FORMAT, LOG_ENABLED\nPAY_TO and UPSTREAM_URL are required to start the gateway or pass --check-config. Run --check-config without them to report missing settings.\n--probe-service, --probe-services-file and --check-challenge need no merchant configuration. --check-challenge still requires --pay-to.\nSee README.md for configuration and examples.",
   );
 } else if (checkPriceConsistency && !hasProbe) {
   const error = "--check-price-consistency requires --probe-service.";
@@ -114,6 +116,58 @@ if (unsupportedArgument) {
     console.log(JSON.stringify({ ok: false, error }));
   else console.error(error);
   process.exitCode = 1;
+} else if (hasBatchProbe) {
+  try {
+    if (
+      args.includes("--probe-service") ||
+      args.includes("--check-challenge") ||
+      args.includes("--check-config")
+    )
+      throw new Error("Choose one diagnostic mode.");
+    if (
+      args.indexOf("--check-price-consistency") !==
+      args.lastIndexOf("--check-price-consistency")
+    )
+      throw new Error("Service probe options must not be repeated.");
+    const value = (flag: string) => {
+      const at = args.indexOf(flag);
+      if (at < 0) return undefined;
+      if (args.lastIndexOf(flag) !== at)
+        throw new Error("Service probe options must not be repeated.");
+      const result = args[at + 1];
+      if (!result || result.startsWith("--"))
+        throw new Error("Supply a value for each service probe option.");
+      return result;
+    };
+    const path = value("--probe-services-file");
+    const expectedNetwork = value("--network");
+    const timeout = diagnosticTimeout(value("--timeout-ms"));
+    if (!path || !expectedNetwork)
+      throw new Error(
+        "Supply --probe-services-file PATH and --network mainnet|testnet.",
+      );
+    const { probeServicesFile, formatBatchProbe } = await import(
+      "./service-probe-batch.js"
+    );
+    const report = await probeServicesFile(path, {
+      expectedNetwork,
+      checkPriceConsistency,
+      ...timeout,
+    });
+    console.log(
+      args.includes("--json")
+        ? JSON.stringify(report)
+        : formatBatchProbe(report),
+    );
+    process.exitCode = report.ok ? 0 : 1;
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Service probe failed.";
+    if (process.argv.includes("--json"))
+      console.log(JSON.stringify({ ok: false, error: message }));
+    else console.error(message);
+    process.exitCode = 1;
+  }
 } else if (hasChallenge) {
   try {
     if (args.includes("--check-config") || args.includes("--probe-service"))
