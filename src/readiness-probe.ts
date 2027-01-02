@@ -33,6 +33,16 @@ export interface ReadinessProbeOptions {
   timeoutMs?: number;
 }
 
+function discardBody(response: Response): void {
+  // A fetch adapter may throw while accessing or cancelling an unused body.
+  // Cleanup must not prevent GET fallback or replace an HTTP result.
+  try {
+    void response.body?.cancel()?.catch(() => {});
+  } catch {
+    // Best effort only.
+  }
+}
+
 export class ReadinessProbe {
   private inFlight: Promise<ReadinessSnapshot> | undefined;
   private lastSnapshot: ReadinessSnapshot | null = null;
@@ -87,10 +97,10 @@ export class ReadinessProbe {
         });
       let response = await request("HEAD");
       if ([405, 501].includes(response.status)) {
-        void response.body?.cancel().catch(() => {});
+        discardBody(response);
         response = await request("GET");
       }
-      void response.body?.cancel().catch(() => {});
+      discardBody(response);
       const latencyMs = performance.now() - start;
 
       // Status codes < 500 indicate the service is responsive (even 402/404 proves connectivity)
