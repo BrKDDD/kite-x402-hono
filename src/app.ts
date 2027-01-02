@@ -365,6 +365,8 @@ export function createApp(
   // Machine-readable capability and pricing discovery for autonomous agents
   app.get("/.well-known/x402", (c) => {
     const priceInfo = parsePrice(config.price, config.chain);
+    // 价格、网络和收款方可在重新部署后变化，发现响应必须反映当前实例。
+    c.header("Cache-Control", "no-store");
     return c.json({
       x402Version: 2,
       scheme: "exact",

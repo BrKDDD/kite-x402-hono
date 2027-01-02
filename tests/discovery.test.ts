@@ -12,6 +12,7 @@ test("/.well-known/x402 exposes complete protocol metadata and testnet pricing",
 
   const res = await app.request("/.well-known/x402");
   expect(res.status).toBe(200);
+  expect(res.headers.get("cache-control")).toBe("no-store");
 
   const body = (await res.json()) as {
     x402Version: number;
@@ -66,6 +67,7 @@ test("/.well-known/x402 reflects mainnet network and 6 decimal USDC.e asset", as
 
   const res = await app.request("/.well-known/x402");
   expect(res.status).toBe(200);
+  expect(res.headers.get("cache-control")).toBe("no-store");
 
   const body = (await res.json()) as any;
   expect(body.network).toBe("eip155:2366");
